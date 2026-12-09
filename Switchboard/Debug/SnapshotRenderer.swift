@@ -19,6 +19,11 @@ enum SnapshotRenderer {
     /// Every task that adds UI registers its views here.
     private static func registerBuiltIns() {
         register("menu-panel", size: CGSize(width: 300, height: 360)) { _ in AnyView(MenuPanel()) }
+        for step in OnboardingStep.allCases {
+            register("onboarding-\(step.rawValue + 1)", size: CGSize(width: 560, height: 460)) { _ in
+                AnyView(OnboardingView(initialStep: step))
+            }
+        }
     }
 
     static func renderAll(to directory: URL) {

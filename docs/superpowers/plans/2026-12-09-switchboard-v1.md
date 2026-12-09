@@ -157,7 +157,7 @@ public enum DockLayout {
 }
 ```
 
-- [ ] Tests: `ordersEntriesByMode`; `reusesExistingEntryVerbatim` (compare an extra unknown key survives); `synthesizesTileForAppNotInDock` (fields equal the Task 2 shape, `_CFURLStringType` 15, `tile-type` `"file-tile"`); `skipsAndReportsMissingApps` (Review Focus 1); `spacersAreDropped`; `appBundleIDsIgnoresSpacers`.
+- [ ] Tests: `ordersEntriesByMode`; `reusesExistingEntryVerbatim` (compare an extra unknown key survives); `synthesizesTileForAppNotInDock` (fields equal the Task 2 shape: `tile-type` `"file-tile"`, `file-data._CFURLStringType` 15 with a trailing-slash file URL, `file-type` 41, `file-label`, `bundle-identifier`; see `docs/notes/macos26-findings.md`); `skipsAndReportsMissingApps` (Review Focus 1); `spacersAreDropped`; `appBundleIDsIgnoresSpacers`.
 - [ ] Run → FAIL; implement; run → PASS; commit `feat(core): Dock persistent-apps transform`.
 
 ### Task 5: Ports and live system adapters

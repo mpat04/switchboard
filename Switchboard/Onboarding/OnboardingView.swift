@@ -11,7 +11,10 @@ struct OnboardingView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var step: OnboardingStep
+    @State private var outgoing: OnboardingStep?
     @State private var movingForward = true
+    /// False from the moment a step changes until the new page has appeared and the slide starts.
+    @State private var arrived = true
     @State private var isChanging = false
     @State private var access = Access.notAsked
     @State private var modeName = ""
@@ -27,9 +30,9 @@ struct OnboardingView: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
-                page
-                    .id(step)
-                    .transition(transition)
+                ForEach([outgoing, step].compactMap { $0 }, id: \.self) { shown in
+                    slot(shown)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
@@ -41,25 +44,45 @@ struct OnboardingView: View {
 
     // MARK: Navigation
 
-    /// Slides in the direction of travel. Reduce Motion falls back to a crossfade.
-    private var transition: AnyTransition {
-        if reduceMotion { return .opacity }
-        let enter: Edge = movingForward ? .trailing : .leading
-        let exit: Edge = movingForward ? .leading : .trailing
-        return .asymmetric(insertion: .move(edge: enter).combined(with: .opacity),
-                           removal: .move(edge: exit).combined(with: .opacity))
+    private static let slideDistance: CGFloat = 160
+
+    /// One page and its slide. Direction and step are written together, and both pages read the same
+    /// `arrived` flag, so the exit and the entrance can never disagree. Reduce Motion crossfades only.
+    @ViewBuilder private func slot(_ shown: OnboardingStep) -> some View {
+        let isNew = shown == step
+        let distance = reduceMotion ? 0 : Self.slideDistance
+        let direction: CGFloat = movingForward ? 1 : -1
+        let offset = isNew ? (arrived ? 0 : direction * distance) : (arrived ? -direction * distance : 0)
+        let visible = isNew ? arrived : !arrived
+        page(shown)
+            .offset(x: offset)
+            .opacity(visible ? 1 : 0)
+            .allowsHitTesting(isNew)
+            .accessibilityHidden(!isNew)
+            // The new page's own first appearance starts the slide, so it always begins off to the side.
+            .onAppear { if isNew && !arrived { startSlide() } }
+    }
+
+    private func startSlide() {
+        withAnimation(Theme.Motion.resolve(Theme.Motion.standard, reduceMotion: reduceMotion)) { arrived = true }
+        Task {
+            try? await Task.sleep(for: .milliseconds(320))
+            outgoing = nil
+            isChanging = false
+        }
     }
 
     private func go(to target: OnboardingStep) {
-        guard !isChanging else { return }
+        // Ignored while a slide is in flight, so a held Return can't skip steps.
+        guard !isChanging, target != step else { return }
         isChanging = true
-        // The outgoing page keeps the transition it was last drawn with, so set the direction,
-        // let SwiftUI redraw, and only then change the step.
-        movingForward = target.rawValue > step.rawValue
-        Task {
-            try? await Task.sleep(for: .milliseconds(20))
-            withAnimation(Theme.Motion.resolve(Theme.Motion.standard, reduceMotion: reduceMotion)) { step = target }
-            isChanging = false
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        withTransaction(instant) {
+            movingForward = target.rawValue > step.rawValue
+            outgoing = step
+            arrived = false
+            step = target
         }
     }
 
@@ -68,15 +91,14 @@ struct OnboardingView: View {
     }
 
     private func finish(openEditor: Bool) {
-        model.completeOnboarding()
-        windows.closeOnboarding()
+        windows.closeOnboarding() // closing marks the tour complete
         if openEditor { windows.showEditor(selecting: createdModeID) }
     }
 
     // MARK: Pages
 
-    @ViewBuilder private var page: some View {
-        switch step {
+    @ViewBuilder private func page(_ shown: OnboardingStep) -> some View {
+        switch shown {
         case .welcome: WelcomePage()
         case .home: HomePage(home: model.library.home, iconURL: model.resolvedAppURL)
         case .appearance: AppearancePage(access: accessState, onAllow: requestAccess)
@@ -127,13 +149,22 @@ struct OnboardingView: View {
         guard access != .asking else { return }
         withAnimation(Theme.Motion.resolve(Theme.Motion.quick, reduceMotion: reduceMotion)) { access = .asking }
         Task {
-            // Let the spinner draw before the script blocks for the system prompt.
-            try? await Task.sleep(for: .milliseconds(60))
-            let source = "tell application \"System Events\" to tell appearance preferences to get dark mode"
-            var error: NSDictionary?
-            NSAppleScript(source: source)?.executeAndReturnError(&error)
+            let allowed = await Self.probeAutomation()
+            // If the window closed meanwhile, this writes to state nobody is showing; harmless.
             withAnimation(Theme.Motion.resolve(Theme.Motion.standard, reduceMotion: reduceMotion)) {
-                access = error == nil ? .allowed : .denied
+                access = allowed ? .allowed : .denied
+            }
+        }
+    }
+
+    /// Created and run on one background thread, so the UI stays live while macOS shows its prompt.
+    nonisolated private static func probeAutomation() async -> Bool {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let source = "tell application \"System Events\" to tell appearance preferences to get dark mode"
+                var error: NSDictionary?
+                NSAppleScript(source: source)?.executeAndReturnError(&error)
+                continuation.resume(returning: error == nil)
             }
         }
     }

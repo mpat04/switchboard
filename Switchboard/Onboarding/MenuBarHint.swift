@@ -31,12 +31,15 @@ struct MenuBarHint: View {
         .accessibilityLabel("Switchboard's icon in the menu bar")
         .task {
             guard !reduceMotion else { return }
-            try? await Task.sleep(for: .milliseconds(450))
-            // Up, down, up, down: two nudges, then it rests. Finite, never loops.
-            for offset: CGFloat in [-3, 0, -3, 0] {
-                withAnimation(.easeInOut(duration: 0.26)) { nudge = offset }
-                try? await Task.sleep(for: .milliseconds(260))
-            }
+            let nudge = Theme.Motion.resolve(Theme.Motion.standard, reduceMotion: reduceMotion)
+            do {
+                try await Task.sleep(for: .milliseconds(450))
+                // Up, down, up, down: two nudges, then it rests. Finite, never loops; stops if the view goes away.
+                for offset: CGFloat in [-3, 0, -3, 0] {
+                    withAnimation(nudge) { self.nudge = offset }
+                    try await Task.sleep(for: .milliseconds(280))
+                }
+            } catch {}
         }
     }
 }

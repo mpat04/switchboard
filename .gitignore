@@ -1,0 +1,17 @@
+# Build output
+build/
+DerivedData/
+.build/
+.swiftpm/
+
+# Xcode user state
+xcuserdata/
+*.xcuserstate
+
+# Local Dock backups made during development
+backups/
+
+# Plan-execution scratch
+.superpowers/
+
+.DS_Store

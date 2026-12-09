@@ -36,6 +36,8 @@ public struct ModeApp: Codable, Equatable, Identifiable, Sendable {
 public struct Mode: Codable, Equatable, Identifiable, Sendable {
     public var id: UUID
     public var name: String
+    /// SF Symbol name; nil means the default for the mode kind.
+    public var symbol: String?
     public var isHome: Bool
     /// Dock apps; the array order is the Dock position.
     public var apps: [ModeApp]
@@ -45,17 +47,22 @@ public struct Mode: Codable, Equatable, Identifiable, Sendable {
     public var hotkey: Hotkey?
     public var strictness: Strictness
 
-    public init(id: UUID = UUID(), name: String, isHome: Bool = false, apps: [ModeApp] = [],
+    public init(id: UUID = UUID(), name: String, symbol: String? = nil, isHome: Bool = false, apps: [ModeApp] = [],
                 wallpaperURL: URL? = nil, appearance: Appearance, hotkey: Hotkey? = nil,
                 strictness: Strictness) {
         self.id = id
         self.name = name
+        self.symbol = symbol
         self.isHome = isHome
         self.apps = apps
         self.wallpaperURL = wallpaperURL
         self.appearance = appearance
         self.hotkey = hotkey
         self.strictness = strictness
+    }
+
+    public var displaySymbol: String {
+        symbol ?? (isHome ? "house.fill" : "circle.grid.2x2.fill")
     }
 
     public static func newCustom(name: String) -> Mode {

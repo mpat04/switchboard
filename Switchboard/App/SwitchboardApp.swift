@@ -2,12 +2,16 @@ import SwiftUI
 
 @main
 struct SwitchboardApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+
     var body: some Scene {
-        MenuBarExtra("Switchboard", systemImage: "switch.2") {
-            Button("Quit Switchboard") {
-                NSApplication.shared.terminate(nil)
-            }
-            .keyboardShortcut("q")
+        MenuBarExtra {
+            MenuPanel()
+                .environment(appDelegate.model)
+                .environment(appDelegate.windows)
+        } label: {
+            Image(nsImage: MenuBarIcon.image)
         }
+        .menuBarExtraStyle(.window)
     }
 }

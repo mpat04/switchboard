@@ -16,3 +16,11 @@ import Testing
     #expect(library.activeMode == library.home)
     #expect(library.home.isHome)
 }
+
+@Test func displaySymbolDefaults() {
+    #expect(makeHome().displaySymbol == "house.fill")
+    #expect(Mode.newCustom(name: "Focus").displaySymbol == "circle.grid.2x2.fill")
+    var mode = Mode.newCustom(name: "Focus")
+    mode.symbol = "moon.fill"
+    #expect(mode.displaySymbol == "moon.fill")
+}

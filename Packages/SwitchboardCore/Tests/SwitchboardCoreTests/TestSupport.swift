@@ -18,6 +18,7 @@ func sampleLibrary() -> ModeLibrary {
     var work = Mode.newCustom(name: "Work")
     work.apps = [ModeApp(bundleID: "com.apple.dt.Xcode", name: "Xcode", openOnSwitch: true)]
     work.wallpaperURL = URL(fileURLWithPath: "/tmp/wall.jpg")
+    work.symbol = "briefcase.fill"
     work.hotkey = Hotkey(carbonKeyCode: 18, carbonModifiers: 4352)
     return ModeLibrary(activeModeID: work.id, modes: [home, work])
 }

@@ -43,7 +43,7 @@ extension AppModel {
         let system = PreviewSystem()
         return AppModel(store: store, wallpapers: WallpaperLibrary(directory: directory.appendingPathComponent("Wallpapers")),
                         dock: system, workspace: system, wallpaper: system, appearance: system,
-                        registersHotkeys: false)
+                        registersHotkeys: false, startsSystemWatchers: false)
     }
 }
 #endif

@@ -6,6 +6,31 @@ import AppKit
     var isShown = false
 }
 
+/// Sizes shared by the banner view and its panel.
+enum GuardBannerLayout {
+    static let cardSize = CGSize(width: 420, height: 88)
+    static let slide: CGFloat = 12
+    static let panelSize = CGSize(width: cardSize.width, height: cardSize.height + slide)
+}
+
+extension EnvironmentValues {
+    /// False only in snapshot renders: ImageRenderer cannot draw Liquid Glass (it comes out blank).
+    @Entry var guardBannerUsesGlass = true
+}
+
+private struct BannerSurface: ViewModifier {
+    let radius: CGFloat
+    @Environment(\.guardBannerUsesGlass) private var usesGlass
+
+    func body(content: Content) -> some View {
+        if usesGlass {
+            content.glassEffect(.regular, in: .rect(cornerRadius: radius))
+        } else {
+            content.background(.regularMaterial, in: .rect(cornerRadius: radius))
+        }
+    }
+}
+
 /// The glass card shown when an app outside the active mode comes to the front.
 struct GuardBannerView: View {
     let appName: String
@@ -17,13 +42,8 @@ struct GuardBannerView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    // TODO(controller): use Theme.Motion.emphasized / .quick / resolve
-    private var enter: Animation {
-        reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.38, dampingFraction: 0.86)
-    }
-    private var exit: Animation {
-        reduceMotion ? .easeInOut(duration: 0.15) : .snappy(duration: 0.18)
-    }
+    private var enter: Animation { Theme.Motion.resolve(Theme.Motion.emphasized, reduceMotion: reduceMotion) }
+    private var exit: Animation { Theme.Motion.resolve(Theme.Motion.quick, reduceMotion: reduceMotion) }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -49,12 +69,14 @@ struct GuardBannerView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .frame(width: 420, height: 88)
-        // TODO(controller): use Theme.Radius.panel (18)
-        .glassEffect(.regular, in: .rect(cornerRadius: 18))
-        .offset(y: reduceMotion ? 0 : (state.isShown ? 0 : -12))
+        .frame(width: GuardBannerLayout.cardSize.width, height: GuardBannerLayout.cardSize.height)
+        .modifier(BannerSurface(radius: Theme.Radius.panel))
+        .offset(y: reduceMotion ? 0 : (state.isShown ? 0 : -GuardBannerLayout.slide))
         .opacity(state.isShown ? 1 : 0)
         .animation(state.isShown ? enter : exit, value: state.isShown)
+        // Card pinned to the bottom; the spare height above leaves room for the enter slide.
+        .frame(width: GuardBannerLayout.panelSize.width, height: GuardBannerLayout.panelSize.height,
+               alignment: .bottom)
     }
 
 }

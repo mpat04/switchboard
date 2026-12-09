@@ -19,6 +19,14 @@ enum SnapshotRenderer {
     /// Every task that adds UI registers its views here.
     private static func registerBuiltIns() {
         register("menu-panel", size: CGSize(width: 300, height: 360)) { _ in AnyView(MenuPanel()) }
+        register("guard-banner", size: GuardBannerLayout.panelSize) { _ in
+            let state = GuardBannerState()
+            state.isShown = true
+            return AnyView(GuardBannerView(appName: "Messages", modeName: "Work",
+                                           appIcon: NSImage(named: NSImage.applicationIconName) ?? NSImage(),
+                                           state: state, onHide: {}, onAllow: {})
+                .environment(\.guardBannerUsesGlass, false))
+        }
     }
 
     static func renderAll(to directory: URL) {

@@ -103,7 +103,7 @@ public struct SwitchReport: Equatable, Sendable {
         // 5. Appearance
         if appearance.current() != mode.appearance {
             do {
-                try appearance.set(mode.appearance)
+                try await appearance.set(mode.appearance)
             } catch {
                 report.failedSteps.append("Appearance: \(error.localizedDescription)")
             }

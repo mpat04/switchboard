@@ -23,7 +23,7 @@ import SwitchboardCore
     func current() -> URL? { wallpaperURL }
     func set(_ url: URL) throws { wallpaperURL = url }
     func current() -> Appearance { appearance }
-    func set(_ appearance: Appearance) throws { self.appearance = appearance }
+    func set(_ appearance: Appearance) async throws { self.appearance = appearance }
 }
 
 extension AppModel {

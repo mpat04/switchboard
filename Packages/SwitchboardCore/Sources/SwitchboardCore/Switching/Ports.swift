@@ -39,7 +39,7 @@ public struct RunningApp: Equatable, Sendable {
 
 @MainActor public protocol AppearanceControlling {
     func current() -> Appearance
-    func set(_ appearance: Appearance) throws
+    func set(_ appearance: Appearance) async throws
 }
 
 /// The parts of system state that modes own and autosave watches.

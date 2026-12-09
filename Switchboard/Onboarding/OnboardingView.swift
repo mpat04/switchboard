@@ -157,16 +157,9 @@ struct OnboardingView: View {
         }
     }
 
-    /// Created and run on one background thread, so the UI stays live while macOS shows its prompt.
-    nonisolated private static func probeAutomation() async -> Bool {
-        await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                let source = "tell application \"System Events\" to tell appearance preferences to get dark mode"
-                var error: NSDictionary?
-                NSAppleScript(source: source)?.executeAndReturnError(&error)
-                continuation.resume(returning: error == nil)
-            }
-        }
+    private static func probeAutomation() async -> Bool {
+        let source = "tell application \"System Events\" to tell appearance preferences to get dark mode"
+        return await AppleScriptRunner.run(source) == nil
     }
 
     // MARK: Footer

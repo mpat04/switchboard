@@ -52,7 +52,7 @@ import Foundation
 
     // AppearanceControlling
     func current() -> Appearance { currentAppearance }
-    func set(_ appearance: Appearance) throws {
+    func set(_ appearance: Appearance) async throws {
         currentAppearance = appearance
         log.append(.appearance(appearance))
     }

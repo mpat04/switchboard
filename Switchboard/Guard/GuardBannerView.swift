@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 /// Drives the banner's enter and exit transitions.
-@Observable final class GuardBannerState {
+@MainActor @Observable final class GuardBannerState {
     var isShown = false
 }
 

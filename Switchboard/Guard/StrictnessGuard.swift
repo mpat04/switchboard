@@ -14,7 +14,7 @@ import SwitchboardCore
 
     init(workspace: WorkspaceControlling, exempt: Set<String>, activeMode: @escaping @MainActor () -> Mode) {
         self.workspace = workspace
-        self.exempt = exempt
+        self.exempt = exempt.union(Bundle.main.bundleIdentifier.map { [$0] } ?? [])
         self.activeMode = activeMode
     }
 
@@ -38,6 +38,7 @@ import SwitchboardCore
     }
 
     private func handle(_ event: GuardEvent, _ running: NSRunningApplication) {
+        if running.processIdentifier == ProcessInfo.processInfo.processIdentifier { return }
         let app = RunningApp(pid: running.processIdentifier, bundleID: running.bundleIdentifier,
                              name: running.localizedName ?? running.bundleIdentifier ?? "App",
                              isRegular: running.activationPolicy == .regular)

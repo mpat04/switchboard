@@ -22,12 +22,13 @@ import SwiftUI
             onAllow: { [weak self] in onAllow(); self?.dismiss() })
         let panel = GuardBannerPanel(contentView: NSHostingView(rootView: view))
         panel.setFrame(Self.frame(), display: false)
+        panel.ignoresMouseEvents = false
         panel.orderFrontRegardless()
         self.panel = panel
         self.state = state
 
         // Flip on the next turn so SwiftUI animates the entrance.
-        DispatchQueue.main.async { state.isShown = true }
+        Task { @MainActor in state.isShown = true }
 
         dismissTask = Task { [weak self] in
             try? await Task.sleep(for: Self.autoDismissAfter)
@@ -41,6 +42,7 @@ import SwiftUI
         dismissTask?.cancel()
         dismissTask = nil
         guard let panel, let state else { return }
+        panel.ignoresMouseEvents = true
         state.isShown = false
         self.panel = nil
         self.state = nil

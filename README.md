@@ -10,9 +10,13 @@ Requires macOS 26 Tahoe. Not sandboxed; not distributed on the Mac App Store.
 
 - Click a mode in the menu bar panel (or press its hotkey) to switch the whole Mac at once.
 - **Home** is made on first launch from your current setup. It can't be deleted and never hides or quits anything.
-- Each mode has a strictness: leave other apps alone, hide them, or quit them. New modes hide other apps and show a gentle guard.
-- With the guard on, an app that opens in the wrong mode gets a small banner with **Hide again** or **Allow this session**.
+- Each mode has a strictness for apps that aren't in it:
+  - **Just hide**: they're hidden, and you can bring them back any time.
+  - **Hide + gentle guard** (the default for new modes): they're hidden, and if one comes to the front a small banner offers **Hide again** or **Allow this session**.
+  - **Quit**: they're asked to quit when you switch.
+  - **Strict block**: they quit when you switch, and quit again if opened, until you switch modes.
 - Changes you make to the Dock, wallpaper or appearance while a mode is active are saved back into that mode.
+- Setting light or dark turns off macOS's Auto appearance. Turn it back on in System Settings > Appearance if you want it.
 - Finder and Switchboard itself are never hidden or quit. Apps are quit with a normal quit request, so save prompts still appear.
 
 ![Mode editor](docs/images/editor-custom-light.png)
@@ -48,9 +52,10 @@ Before every change to the Dock, Switchboard copies your Dock preferences to:
 ~/Library/Application Support/Switchboard/DockBackups/com.apple.dock-<timestamp>.plist
 ```
 
-The newest 20 are kept. Only the app tiles (`persistent-apps`) are rewritten; folders, stacks and the Trash are left alone. To restore one:
+The newest 20 are kept. Only the app tiles (`persistent-apps`) are rewritten; folders, stacks and the Trash are left alone. To restore one, list the backups (newest last), then import the one you want, replacing `<timestamp>` with its timestamp. Backups made in the same second get a `_2`, `_3`, … suffix before `.plist`; include it.
 
 ```sh
+ls ~/Library/Application\ Support/Switchboard/DockBackups/
 defaults import com.apple.dock ~/Library/Application\ Support/Switchboard/DockBackups/com.apple.dock-<timestamp>.plist
 killall Dock
 ```
@@ -58,6 +63,8 @@ killall Dock
 ## Where things live
 
 Everything is under `~/Library/Application Support/Switchboard/`: `modes.json`, `Wallpapers/` (a copy of each wallpaper a mode uses) and `DockBackups/`.
+
+If `modes.json` can't be read, Switchboard moves it aside as `modes.corrupt-<timestamp>.json`, starts fresh with a new Home, and keeps the wallpaper copies the old file uses. To go back to it, quit Switchboard, rename that file to `modes.json` (replacing the new one), and open Switchboard again.
 
 ## Known limits
 

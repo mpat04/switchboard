@@ -1,6 +1,7 @@
 // Task 2 risk spike: how macOS 26 stores the Dock, wallpaper and appearance.
 // Usage: swift scripts/spike.swift dump        (read-only)
-//        swift scripts/spike.swift roundtrip   (writes persistent-apps back unchanged, restarts Dock)
+//        swift scripts/spike.swift roundtrip   (backs up the Dock to backups/, then writes persistent-apps
+//                                              back unchanged and restarts Dock; aborts if either step fails)
 //        swift scripts/spike.swift wallpaper   (read-only)
 import AppKit
 import Foundation
@@ -10,6 +11,36 @@ let dock = "com.apple.dock" as CFString
 func readArray(_ key: String) -> [[String: Any]] {
     CFPreferencesAppSynchronize(dock)
     return CFPreferencesCopyAppValue(key as CFString, dock) as? [[String: Any]] ?? []
+}
+
+/// nil when the key is missing or unreadable (never treated as an empty Dock).
+func readArrayIfPresent(_ key: String) -> [[String: Any]]? {
+    CFPreferencesAppSynchronize(dock)
+    return CFPreferencesCopyAppValue(key as CFString, dock) as? [[String: Any]]
+}
+
+/// `defaults export com.apple.dock backups/com.apple.dock-<timestamp>.plist`; exits the script if it fails.
+func backUpDockOrExit() -> URL {
+    let backups = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("backups")
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.timeZone = TimeZone(identifier: "UTC")
+    formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
+    let target = backups.appendingPathComponent("com.apple.dock-\(formatter.string(from: Date())).plist")
+    do {
+        try FileManager.default.createDirectory(at: backups, withIntermediateDirectories: true)
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/defaults")
+        p.arguments = ["export", "com.apple.dock", target.path]
+        try p.run(); p.waitUntilExit()
+        guard p.terminationStatus == 0, FileManager.default.fileExists(atPath: target.path) else {
+            print("abort: defaults export exited \(p.terminationStatus); nothing was written"); exit(1)
+        }
+    } catch {
+        print("abort: couldn't back up the Dock (\(error)); nothing was written"); exit(1)
+    }
+    return target
 }
 
 func shape(_ value: Any, indent: String = "") -> String {
@@ -46,7 +77,10 @@ case "dump":
     let topKeys = (CFPreferencesCopyKeyList(dock, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? [String] ?? []).sorted()
     print("top-level keys: \(topKeys)")
 case "roundtrip":
-    let before = readArray("persistent-apps")
+    guard let before = readArrayIfPresent("persistent-apps") else {
+        print("abort: couldn't read persistent-apps; nothing was written"); exit(1)
+    }
+    print("backed up to \(backUpDockOrExit().path)")
     CFPreferencesSetAppValue("persistent-apps" as CFString, before as CFArray, dock)
     print("synchronize: \(CFPreferencesAppSynchronize(dock))")
     let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/killall"); p.arguments = ["Dock"]

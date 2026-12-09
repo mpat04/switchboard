@@ -26,7 +26,7 @@ final class LiveDock: DockControlling {
         try backup.backUp(try exportDomain())
         CFPreferencesSetAppValue("persistent-apps" as CFString, entries as CFArray, domain)
         guard CFPreferencesAppSynchronize(domain) else { throw SystemError.dockWriteFailed }
-        restartDock()
+        try restartDock()
         return missing
     }
 
@@ -36,18 +36,24 @@ final class LiveDock: DockControlling {
     }
 
     /// The whole domain as a binary plist, the same content `defaults export com.apple.dock` produces.
+    /// Throws unless it holds `persistent-apps`, so an empty backup never precedes a write.
     private func exportDomain() throws -> Data {
         CFPreferencesAppSynchronize(domain)
         let keys = CFPreferencesCopyKeyList(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
         let values = keys.map { CFPreferencesCopyMultiple($0, domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) } as? [String: Any] ?? [:]
+        guard values["persistent-apps"] != nil else { throw SystemError.dockBackupIncomplete }
         return try PropertyListSerialization.data(fromPropertyList: values, format: .binary, options: 0)
     }
 
-    private func restartDock() {
+    private func restartDock() throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
         process.arguments = ["Dock"]
-        try? process.run()
+        do {
+            try process.run()
+        } catch {
+            throw SystemError.dockRestartFailed(error.localizedDescription)
+        }
         process.waitUntilExit()
     }
 }

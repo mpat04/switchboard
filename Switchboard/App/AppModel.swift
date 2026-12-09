@@ -5,8 +5,9 @@ import SwitchboardCore
 /// The app's single source of truth: the mode library plus the switch engine that applies it.
 @Observable @MainActor final class AppModel {
     private(set) var library: ModeLibrary
-    /// Non-nil while a switch to that mode runs.
-    private(set) var switchingTo: UUID?
+    /// The newest pending switch's target; nil when no switch is pending.
+    var switchingTo: UUID? { switches.target }
+    private var switches = SwitchTracker()
     private(set) var lastReport: SwitchReport?
     /// The unreadable-file notice wins; otherwise the last save failure, cleared by the next good save.
     var storeWarning: String? { loadWarning ?? saveWarning }
@@ -23,6 +24,9 @@ import SwitchboardCore
     @ObservationIgnored private let workspace: WorkspaceControlling
     @ObservationIgnored private var observer: SystemObserver?
     @ObservationIgnored private var strictnessGuard: StrictnessGuard?
+    /// Decided once at launch: whether this session may write `modes.json` and delete wallpaper copies.
+    @ObservationIgnored private let savesChanges: Bool
+    @ObservationIgnored private let prunesWallpapers: Bool
 
     init(store: ModeStore = ModeStore(directory: AppPaths.root),
          wallpapers: WallpaperLibrary = WallpaperLibrary(directory: AppPaths.wallpapers),
@@ -40,24 +44,27 @@ import SwitchboardCore
         engine = SwitchEngine(dock: dock, workspace: workspace, wallpaper: wallpaper, appearance: appearance,
                               exemptBundleIDs: Set(["com.apple.finder", Bundle.main.bundleIdentifier].compactMap { $0 }))
 
-        var loaded: ModeLibrary?
-        var warning: String?
-        do {
-            loaded = try store.load()
-        } catch {
-            warning = "Your saved modes couldn't be read, so Switchboard started fresh. "
+        let startup = StoreStartup.load(from: store)
+        savesChanges = startup.savesChanges
+        prunesWallpapers = startup.prunesWallpapers
+        switch startup {
+        case .loaded, .firstLaunch:
+            loadWarning = nil
+        case .recovered:
+            loadWarning = "Your saved modes couldn't be read, so Switchboard started fresh. "
                 + "The old file is kept in Application Support › Switchboard."
+        case .readOnly:
+            loadWarning = "Switchboard couldn't open its saved modes. Changes won't be saved until this is fixed."
         }
-        if let loaded {
+        if let loaded = startup.library {
             library = loaded
         } else {
             let home = HomeSnapshotter.makeHome(dock: dock, workspace: workspace, wallpapers: wallpapers,
                                                 wallpaper: wallpaper, appearance: appearance)
             library = ModeLibrary(activeModeID: home.id, modes: [home])
+            // First save without pruning: copies left from an earlier store are never deleted on the way in.
+            persist(prune: false)   // no-op when read-only
         }
-        loadWarning = warning
-        // No pruning here: a kept-aside file may still reference wallpaper copies.
-        if loaded == nil { persist(prune: false) }
         syncHotkeys()
         if startsSystemWatchers { startWatchers(dock: dock, wallpaper: wallpaper, appearance: appearance) }
     }
@@ -70,14 +77,15 @@ import SwitchboardCore
         observer.start()
         self.observer = observer
         let guardian = StrictnessGuard(workspace: workspace, exempt: ["com.apple.finder"],
-                                       activeMode: { [unowned self] in self.library.activeMode })
+                                       activeMode: { [unowned self] in self.library.activeMode },
+                                       isSwitching: { [unowned self] in self.isSwitchPending })
         guardian.start()
         strictnessGuard = guardian
     }
 
     /// Saves what the user changed by hand into the active mode.
     private func handleUserChange(baseline: SystemSnapshot, observed: SystemSnapshot) {
-        guard switchingTo == nil else { return }
+        guard !isSwitchPending else { return }
         let active = library.activeMode
         var observed = observed
         if observed.wallpaperURL != baseline.wallpaperURL, let url = observed.wallpaperURL {
@@ -92,20 +100,25 @@ import SwitchboardCore
 
     // MARK: Switching
 
+    /// True from the first switch request until the last one finishes (overlapping requests included).
+    private var isSwitchPending: Bool { switches.isPending || engine.isSwitching }
+
     func switchTo(_ id: UUID) async {
         guard let mode = library.modes.first(where: { $0.id == id }) else { return }
-        switchingTo = id
-        observer?.suspend()
-        defer { observer?.resume() }
+        let ticket = switches.begin(id)
+        if ticket.suspendsObserver { observer?.suspend() }
+        defer {
+            // Only the last pending switch resumes watching; an older one never clears a newer target.
+            if switches.end(ticket) { observer?.resume() }
+        }
         let report = await engine.switchTo(mode)
-        // A superseded request leaves `switchingTo` to the newer one.
         guard !report.superseded else { return }
-        library.activeModeID = id
+        // The mode may have been deleted while its switch ran: Home stands in.
+        library.activeModeID = library.modes.contains { $0.id == id } ? id : library.home.id
         persist()
         lastReport = report
-        strictnessGuard?.modeDidSwitch()
+        strictnessGuard?.modeDidSwitch(quit: report.quitBundleIDs)
         onModeSwitched?(library.modes.first { $0.id == id } ?? mode)
-        switchingTo = nil
     }
 
     // MARK: Editing
@@ -123,6 +136,8 @@ import SwitchboardCore
     func deleteMode(_ id: UUID) async {
         guard let mode = library.modes.first(where: { $0.id == id }), !mode.isHome else { return }
         if library.activeModeID == id { await switchTo(library.home.id) }
+        // The switch to Home may have been superseded; never leave the deleted mode active.
+        if library.activeModeID == id { library.activeModeID = library.home.id }
         library.remove(id)
         persist()
         syncHotkeys()
@@ -152,12 +167,17 @@ import SwitchboardCore
 
     // MARK: Persistence
 
-    /// Saves, then deletes wallpaper copies no mode references any more.
+    /// Saves, then deletes wallpaper copies that neither a mode nor a moved-aside `modes.corrupt-*.json`
+    /// references. Does nothing in a read-only session; never prunes after a failed load.
     private func persist(prune: Bool = true) {
+        guard savesChanges else { return }
         do {
             try store.save(library)
             saveWarning = nil
-            if prune { try wallpapers.removeUnreferenced(keeping: library.referencedWallpapers) }
+            if prune && prunesWallpapers {
+                try wallpapers.removeUnreferenced(keeping: library.referencedWallpapers,
+                                                  mentionedIn: store.quarantinedContents())
+            }
         } catch {
             saveWarning = "Your changes couldn't be saved: \(error.localizedDescription)"
         }

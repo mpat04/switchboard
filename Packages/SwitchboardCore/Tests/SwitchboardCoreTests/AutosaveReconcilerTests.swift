@@ -72,4 +72,36 @@ import Testing
         #expect(result?.apps == [safari, notes])
         #expect(result?.appearance == .dark)
     }
+
+    @Test func nilWallpaperObservationIsIgnored() {
+        let base = snap(["com.apple.Safari"])
+        let obs = SystemSnapshot(dockBundleIDs: ["com.apple.Safari"], wallpaperURL: nil, appearance: .light)
+        #expect(AutosaveReconciler.reconcile(mode: mode(apps: [safari]), baseline: base, observed: obs, appName: name) == nil)
+    }
+
+    @Test func emptyDockObservationIsIgnored() {
+        let base = snap(["com.apple.Safari", "com.apple.mail"])
+        let obs = snap([], .dark)
+        let result = AutosaveReconciler.reconcile(mode: mode(apps: [safari, mail]), baseline: base, observed: obs, appName: name)
+        #expect(result?.apps == [safari, mail])
+        #expect(result?.appearance == .dark)
+    }
+
+    @Test func appsMissingFromBaselineSurviveDockEdit() {
+        // Notes is in the mode but not installed, so the Dock (baseline) never showed it.
+        let base = snap(["com.apple.Safari", "com.apple.mail"])
+        let obs = snap(["com.apple.mail", "com.apple.Safari", "com.foo.Bar"])
+        let result = AutosaveReconciler.reconcile(mode: mode(apps: [safari, notes, mail]), baseline: base, observed: obs,
+                                                  appName: name)
+        let bar = ModeApp(bundleID: "com.foo.Bar", name: "Name(com.foo.Bar)", openOnSwitch: false)
+        #expect(result?.apps == [mail, safari, notes, bar])
+    }
+
+    @Test func missingAppSurvivesUnpinOfItsNeighbour() {
+        let base = snap(["com.apple.Safari", "com.apple.mail"])
+        let obs = snap(["com.apple.mail"])
+        let result = AutosaveReconciler.reconcile(mode: mode(apps: [notes, safari, mail]), baseline: base, observed: obs,
+                                                  appName: name)
+        #expect(result?.apps == [notes, mail])
+    }
 }

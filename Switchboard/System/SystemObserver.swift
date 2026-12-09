@@ -97,7 +97,9 @@ import SwitchboardCore
     private func checkDockAndAppearance() {
         guard isWatching else { return }
         var observed = baseline
-        observed.dockBundleIDs = dock.appBundleIDs()
+        // An empty read (Dock restarting) keeps the baseline, as AutosaveReconciler would ignore it anyway.
+        let ids = dock.appBundleIDs()
+        if !ids.isEmpty { observed.dockBundleIDs = ids }
         observed.appearance = appearance.current()
         report(observed)
     }
@@ -105,7 +107,8 @@ import SwitchboardCore
     private func checkWallpaper() {
         guard isWatching else { return }
         var observed = baseline
-        observed.wallpaperURL = wallpaper.current()
+        // nil (display reconfiguring, non-image wallpaper) keeps the baseline; see AutosaveReconciler.
+        if let url = wallpaper.current() { observed.wallpaperURL = url }
         report(observed)
     }
 

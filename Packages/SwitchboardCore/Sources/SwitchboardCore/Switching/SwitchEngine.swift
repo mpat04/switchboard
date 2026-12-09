@@ -7,11 +7,15 @@ public struct SwitchReport: Equatable, Sendable {
     public var failedSteps: [String] = []
     /// True when a newer switch request replaced this one before it started.
     public var superseded = false
+    /// Bundle IDs of apps the switch asked to quit (Quit and Strict block modes).
+    public var quitBundleIDs: [String] = []
 
-    public init(missingApps: [String] = [], failedSteps: [String] = [], superseded: Bool = false) {
+    public init(missingApps: [String] = [], failedSteps: [String] = [], superseded: Bool = false,
+                quitBundleIDs: [String] = []) {
         self.missingApps = missingApps
         self.failedSteps = failedSteps
         self.superseded = superseded
+        self.quitBundleIDs = quitBundleIDs
     }
 }
 
@@ -75,7 +79,9 @@ public struct SwitchReport: Equatable, Sendable {
                 guard let id = app.bundleID, !exemptBundleIDs.contains(id), !modeIDs.contains(id) else { continue }
                 switch mode.strictness {
                 case .justHide, .gentleGuard: workspace.hide(pid: app.pid)
-                case .quit, .strictBlock: workspace.quit(pid: app.pid)
+                case .quit, .strictBlock:
+                    workspace.quit(pid: app.pid)
+                    report.quitBundleIDs.append(id)
                 }
             }
         }

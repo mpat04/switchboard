@@ -119,3 +119,14 @@ private func mode(_ ids: [String], open: Set<String> = [], strictness: Strictnes
             == [.setDock(["com.a"]), .setDock(["com.c"])])
     #expect(!engine.isSwitching)
 }
+
+@MainActor @Test func reportListsAppsTheSwitchQuit() async {
+    let system = FakeSystem()
+    system.running = [regularApp(7, "com.other"), regularApp(8, "com.a"), regularApp(9, finder)]
+    let report = await engine(system).switchTo(mode(["com.a"], strictness: .strictBlock))
+    #expect(report.quitBundleIDs == ["com.other"])
+
+    let hiding = FakeSystem()
+    hiding.running = [regularApp(7, "com.other")]
+    #expect(await engine(hiding).switchTo(mode(["com.a"])).quitBundleIDs.isEmpty)
+}

@@ -6,16 +6,19 @@ import SwitchboardCore
     private let workspace: WorkspaceControlling
     private let exempt: Set<String>
     private let activeMode: @MainActor () -> Mode
+    /// True while any switch is pending: events then are judged by no mode at all (the mode is changing).
+    private let isSwitching: @MainActor () -> Bool
     private let banner = GuardBannerPresenter()
     private var observers: [NSObjectProtocol] = []
 
-    private var allowedThisSession: Set<String> = []
-    private var lastQuitAt: [String: Date] = [:]
+    private var session = GuardSession()
 
-    init(workspace: WorkspaceControlling, exempt: Set<String>, activeMode: @escaping @MainActor () -> Mode) {
+    init(workspace: WorkspaceControlling, exempt: Set<String>, activeMode: @escaping @MainActor () -> Mode,
+         isSwitching: @escaping @MainActor () -> Bool) {
         self.workspace = workspace
         self.exempt = exempt.union(Bundle.main.bundleIdentifier.map { [$0] } ?? [])
         self.activeMode = activeMode
+        self.isSwitching = isSwitching
     }
 
     func start() {
@@ -30,10 +33,10 @@ import SwitchboardCore
         }
     }
 
-    /// Called after every mode switch: a new mode starts with a clean slate.
-    func modeDidSwitch() {
-        allowedThisSession.removeAll()
-        lastQuitAt.removeAll()
+    /// Called after every mode switch: a new mode starts with a clean slate, except that apps the switch
+    /// itself just quit aren't quit a second time within the re-quit interval.
+    func modeDidSwitch(quit: [String], now: Date = Date()) {
+        session.modeDidSwitch(quit: quit, now: now)
         banner.dismiss()
     }
 
@@ -43,16 +46,13 @@ import SwitchboardCore
                              name: running.localizedName ?? running.bundleIdentifier ?? "App",
                              isRegular: running.activationPolicy == .regular)
         let mode = activeMode()
-        let now = Date()
-        let action = StrictnessPolicy.action(
-            for: event, app: app, mode: mode, exempt: exempt, allowedThisSession: allowedThisSession,
-            lastQuitAt: app.bundleID.flatMap { lastQuitAt[$0] }, now: now)
+        let action = session.handle(event, app: app, mode: mode, exempt: exempt, switching: isSwitching(),
+                                    now: Date())
 
         switch action {
         case .none:
             break
         case .quit:
-            if let id = app.bundleID { lastQuitAt[id] = now }
             workspace.quit(pid: app.pid)
         case .showBanner:
             guard let id = app.bundleID else { return }
@@ -61,7 +61,7 @@ import SwitchboardCore
                 appName: app.name, modeName: mode.name,
                 icon: running.icon ?? NSImage(named: NSImage.applicationIconName) ?? NSImage(),
                 onHide: { [weak self] in self?.workspace.hide(pid: pid) },
-                onAllow: { [weak self] in self?.allowedThisSession.insert(id) })
+                onAllow: { [weak self] in self?.session.allow(id) })
         }
     }
 }

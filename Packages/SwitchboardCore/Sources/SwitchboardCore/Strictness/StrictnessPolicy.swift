@@ -8,9 +8,12 @@ public enum StrictnessPolicy {
     /// Minimum gap between two quits of the same app, so a relaunch loop can't spin.
     public static let requitInterval: TimeInterval = 10
 
+    /// While a switch runs (`switching`), nothing happens: the active mode is about to change.
     public static func action(for event: GuardEvent, app: RunningApp, mode: Mode, exempt: Set<String>,
-                              allowedThisSession: Set<String>, lastQuitAt: Date?, now: Date) -> GuardAction {
-        guard !mode.isHome,
+                              allowedThisSession: Set<String>, lastQuitAt: Date?, switching: Bool,
+                              now: Date) -> GuardAction {
+        guard !switching,
+              !mode.isHome,
               let bundleID = app.bundleID,
               app.isRegular,
               !exempt.contains(bundleID),

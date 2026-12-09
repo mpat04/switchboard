@@ -24,6 +24,14 @@ public struct ModeStore: Sendable {
         throw ModeStoreError.unreadable(movedTo: try moveAside())
     }
 
+    /// The text of every `modes.corrupt-*.json` moved aside in this directory.
+    public func quarantinedContents() -> [String] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        return names.filter { $0.hasPrefix("modes.corrupt-") && $0.hasSuffix(".json") }.compactMap { name in
+            (try? Data(contentsOf: directory.appendingPathComponent(name))).map { String(decoding: $0, as: UTF8.self) }
+        }
+    }
+
     public func save(_ library: ModeLibrary) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let encoder = JSONEncoder()

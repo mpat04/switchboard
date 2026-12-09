@@ -48,11 +48,11 @@ struct MenuPanel: View {
             Image(systemName: active.displaySymbol)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Color.accentColor)
-                .contentTransition(.symbolEffect(.replace))
+                .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
                 .frame(width: 28, height: 28)
                 .background(Circle().fill(Color.accentColor.opacity(0.14)))
             VStack(alignment: .leading, spacing: 0) {
-                Text("Switchboard").font(.caption).foregroundStyle(.secondary)
+                Text("Switchboard").font(.system(size: 11)).foregroundStyle(.secondary)
                 Text(active.name).font(.title3.weight(.semibold)).lineLimit(1)
             }
             Spacer(minLength: 0)

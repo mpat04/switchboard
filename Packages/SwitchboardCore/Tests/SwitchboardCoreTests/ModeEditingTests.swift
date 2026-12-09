@@ -59,3 +59,12 @@ import Testing
     library.modes[1].wallpaperURL = nil
     #expect(library.referencedWallpapers.isEmpty)
 }
+
+@Test func addNeverCreatesSecondHome() {
+    var library = sampleLibrary()
+    var mode = Mode.newCustom(name: "Sneaky")
+    mode.isHome = true
+    library.add(mode)
+    #expect(library.modes.filter(\.isHome).count == 1)
+    #expect(library.modes.last?.isHome == false)
+}

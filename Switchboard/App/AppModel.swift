@@ -8,7 +8,10 @@ import SwitchboardCore
     /// Non-nil while a switch to that mode runs.
     private(set) var switchingTo: UUID?
     private(set) var lastReport: SwitchReport?
-    private(set) var storeWarning: String?
+    /// The unreadable-file notice wins; otherwise the last save failure, cleared by the next good save.
+    var storeWarning: String? { loadWarning ?? saveWarning }
+    private var loadWarning: String?
+    private var saveWarning: String?
     private(set) var needsOnboarding: Bool
     /// Tasks 9 and 10 hook in here.
     @ObservationIgnored var onModeSwitched: ((Mode) -> Void)?
@@ -47,8 +50,9 @@ import SwitchboardCore
                                                 wallpaper: wallpaper, appearance: appearance)
             library = ModeLibrary(activeModeID: home.id, modes: [home])
         }
-        storeWarning = warning
-        if loaded == nil { persist() }
+        loadWarning = warning
+        // No pruning here: a kept-aside file may still reference wallpaper copies.
+        if loaded == nil { persist(prune: false) }
         syncHotkeys()
     }
 
@@ -63,7 +67,7 @@ import SwitchboardCore
         library.activeModeID = id
         persist()
         lastReport = report
-        onModeSwitched?(mode)
+        onModeSwitched?(library.modes.first { $0.id == id } ?? mode)
         switchingTo = nil
     }
 
@@ -112,12 +116,13 @@ import SwitchboardCore
     // MARK: Persistence
 
     /// Saves, then deletes wallpaper copies no mode references any more.
-    private func persist() {
+    private func persist(prune: Bool = true) {
         do {
             try store.save(library)
-            try wallpapers.removeUnreferenced(keeping: library.referencedWallpapers)
+            saveWarning = nil
+            if prune { try wallpapers.removeUnreferenced(keeping: library.referencedWallpapers) }
         } catch {
-            storeWarning = "Your changes couldn't be saved: \(error.localizedDescription)"
+            saveWarning = "Your changes couldn't be saved: \(error.localizedDescription)"
         }
     }
 

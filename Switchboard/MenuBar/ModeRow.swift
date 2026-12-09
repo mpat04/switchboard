@@ -38,9 +38,12 @@ struct ModeRow: View {
                         RoundedRectangle(cornerRadius: Theme.Radius.row).fill(.primary.opacity(0.06))
                     }
                     if isActive {
-                        RoundedRectangle(cornerRadius: Theme.Radius.row)
-                            .fill(Color.accentColor.opacity(0.14))
-                            .matchedGeometryEffect(id: "activeHighlight", in: highlight)
+                        let fill = RoundedRectangle(cornerRadius: Theme.Radius.row).fill(Color.accentColor.opacity(0.14))
+                        if reduceMotion {
+                            fill.transition(.opacity)   // crossfade instead of sliding
+                        } else {
+                            fill.matchedGeometryEffect(id: "activeHighlight", in: highlight)
+                        }
                     }
                 }
             }

@@ -1,8 +1,11 @@
 import Foundation
 
 extension ModeLibrary {
+    /// Always appended as a non-Home mode; the library keeps exactly one Home.
     public mutating func add(_ mode: Mode) {
-        modes.append(mode)
+        var added = mode
+        added.isHome = false
+        modes.append(added)
     }
 
     /// Replaces the mode with the same id. Unknown ids are ignored; `isHome` never changes.

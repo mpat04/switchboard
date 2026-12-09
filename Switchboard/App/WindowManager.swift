@@ -10,6 +10,7 @@ import SwiftUI
     @ObservationIgnored private let model: AppModel
     @ObservationIgnored private var editorWindow: NSWindow?
     @ObservationIgnored private var onboardingWindow: NSWindow?
+    @ObservationIgnored private var onboardingCloseToken: NSObjectProtocol?
 
     init(model: AppModel) {
         self.model = model
@@ -36,16 +37,35 @@ import SwiftUI
 
     func showOnboarding() {
         if onboardingWindow == nil {
-            let window = NSWindow(contentViewController: NSHostingController(rootView: onboardingContent))
+            let window = NSWindow(contentViewController: NSHostingController(rootView: AnyView(onboardingContent)))
             window.styleMask = [.titled, .closable, .fullSizeContentView]
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
             window.setContentSize(NSSize(width: 560, height: 460))
+            window.isMovableByWindowBackground = true
             window.isReleasedWhenClosed = false
             window.center()
+            // Closing early counts as finished, and drops the window so the tour restarts at step 1 next time.
+            onboardingCloseToken = NotificationCenter.default.addObserver(
+                forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.model.completeOnboarding() // the only place the tour is marked complete
+                    self.onboardingWindow = nil
+                    if let token = self.onboardingCloseToken { NotificationCenter.default.removeObserver(token) }
+                    self.onboardingCloseToken = nil
+                }
+            }
             onboardingWindow = window
+        } else if let controller = onboardingWindow?.contentViewController as? NSHostingController<AnyView> {
+            // Already open: start the tour over at step 1.
+            controller.rootView = AnyView(onboardingContent.id(UUID()))
         }
         present(onboardingWindow)
+    }
+
+    func closeOnboarding() {
+        onboardingWindow?.close()
     }
 
     private func present(_ window: NSWindow?) {
@@ -59,8 +79,7 @@ import SwiftUI
         EditorView().environment(model).environment(self)
     }
 
-    // Placeholder until Task 12 supplies the real view.
     private var onboardingContent: some View {
-        Text("Welcome").environment(model).environment(self)
+        OnboardingView().environment(model).environment(self)
     }
 }

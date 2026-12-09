@@ -39,6 +39,11 @@ enum SnapshotRenderer {
         register("editor-custom-tall", size: CGSize(width: 900, height: 1100), native: true) { model in
             AnyView(EditorView(initialSelection: model.library.modes.first { $0.name == "Work" }?.id))
         }
+        for step in OnboardingStep.allCases {
+            register("onboarding-\(step.rawValue + 1)", size: CGSize(width: 560, height: 460)) { _ in
+                AnyView(OnboardingView(initialStep: step))
+            }
+        }
     }
 
     /// AppKit-backed controls (forms, split views) don't draw in ImageRenderer, so draw them from an offscreen window.

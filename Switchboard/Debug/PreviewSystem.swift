@@ -34,6 +34,9 @@ extension AppModel {
         let store = ModeStore(directory: directory)
         let home = Mode(name: "Home", isHome: true, apps: [
             ModeApp(bundleID: "com.apple.Safari", name: "Safari", openOnSwitch: false),
+            ModeApp(bundleID: "com.apple.mail", name: "Mail", openOnSwitch: false),
+            ModeApp(bundleID: "com.apple.Notes", name: "Notes", openOnSwitch: false),
+            ModeApp(bundleID: "com.apple.Maps", name: "Maps", openOnSwitch: false),
         ], appearance: .light, strictness: .justHide)
         let work = Mode(name: "Work", symbol: "briefcase.fill", apps: [
             ModeApp(bundleID: "com.apple.dt.Xcode", name: "Xcode", openOnSwitch: true),

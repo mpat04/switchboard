@@ -39,9 +39,15 @@ struct EditorView: View {
         }
         .onAppear {
             selection = windows.requestedSelection ?? initialSelection ?? UUID(uuidString: storedSelection)
+            windows.consumeRequestedSelection()
         }
         .onChange(of: windows.requestedSelection) { _, new in
-            if let new { selection = new }
+            guard let new else { return }
+            selection = new
+            windows.consumeRequestedSelection()
+        }
+        .onChange(of: model.library.modes.map(\.id)) { _, ids in
+            if let selection, !ids.contains(selection) { self.selection = model.library.home.id }
         }
         .onChange(of: selection) { _, new in
             if let new { storedSelection = new.uuidString }

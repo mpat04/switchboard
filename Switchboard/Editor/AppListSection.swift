@@ -11,14 +11,43 @@ struct AppListSection: View {
 
     var body: some View {
         Group {
-            ForEach($apps) { $app in
-                AppRow(app: $app, isFound: model.resolvedAppURL(app.bundleID) != nil,
-                       icon: icon(for: app)) { remove(app) }
+            if !apps.isEmpty {
+                // A List (not a bare ForEach in the Form) is what makes `.onMove` drag-reordering work on macOS.
+                List {
+                    ForEach($apps) { $app in
+                        AppRow(app: $app, isFound: model.resolvedAppURL(app.bundleID) != nil,
+                               icon: icon(for: app)) { remove(app) }
+                            .listRowInsets(EdgeInsets(top: 0, leading: 3, bottom: 0, trailing: 4))
+                            .listRowSeparator(.hidden)
+                            .frame(height: Self.rowHeight)
+                            .contextMenu {
+                                Button("Move Up") { move(app, by: -1) }
+                                    .disabled(apps.first?.bundleID == app.bundleID)
+                                Button("Move Down") { move(app, by: 1) }
+                                    .disabled(apps.last?.bundleID == app.bundleID)
+                            }
+                            .accessibilityAction(named: "Move Up") { move(app, by: -1) }
+                            .accessibilityAction(named: "Move Down") { move(app, by: 1) }
+                    }
+                    .onMove { apps.move(fromOffsets: $0, toOffset: $1) }
+                }
+                .listStyle(.plain)
+                .scrollDisabled(true)
+                .scrollContentBackground(.hidden)
+                .frame(height: CGFloat(apps.count) * Self.rowHeight)
             }
-            .onMove { apps.move(fromOffsets: $0, toOffset: $1) }
             Button("Add App…", systemImage: "plus", action: addApps)
         }
         .animation(Theme.Motion.resolve(Theme.Motion.standard, reduceMotion: reduceMotion), value: apps.map(\.bundleID))
+    }
+
+    private static let rowHeight: CGFloat = 32
+
+    private func move(_ app: ModeApp, by delta: Int) {
+        guard let index = apps.firstIndex(where: { $0.bundleID == app.bundleID }) else { return }
+        let target = index + delta
+        guard apps.indices.contains(target) else { return }
+        apps.swapAt(index, target)
     }
 
     private func icon(for app: ModeApp) -> NSImage {
@@ -63,7 +92,7 @@ private struct AppRow: View {
             Text(app.name).lineLimit(1)
             if !isFound {
                 Text("Not found")
-                    .font(.caption)
+                    .font(.callout)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, Theme.Spacing.sm)
                     .padding(.vertical, 1)

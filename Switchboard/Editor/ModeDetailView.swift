@@ -83,7 +83,7 @@ struct ModeDetailView: View {
             }
             .formStyle(.grouped)
             .navigationTitle(mode.name.isEmpty ? "Untitled" : mode.name)
-            .confirmationDialog("Delete “\(mode.name)”?", isPresented: $confirmDelete) {
+            .confirmationDialog("Delete “\(mode.name.isEmpty ? "Untitled" : mode.name)”?", isPresented: $confirmDelete) {
                 Button("Delete", role: .destructive) { Task { await model.deleteMode(modeID) } }
                 Button("Cancel", role: .cancel) {}
             } message: {

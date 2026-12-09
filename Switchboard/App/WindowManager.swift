@@ -15,6 +15,9 @@ import SwiftUI
         self.model = model
     }
 
+    /// The editor calls this once it has applied `requestedSelection`, so a repeat request fires again.
+    func consumeRequestedSelection() { requestedSelection = nil }
+
     func showEditor(selecting id: UUID? = nil) {
         requestedSelection = id
         if editorWindow == nil {

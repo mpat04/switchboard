@@ -52,11 +52,11 @@ import SwiftUI
         window.makeKeyAndOrderFront(nil)
     }
 
-    // Placeholders until Task 8 (editor) and Task 12 (onboarding) supply the real views.
     private var editorContent: some View {
-        Text("Editor").environment(model).environment(self)
+        EditorView().environment(model).environment(self)
     }
 
+    // Placeholder until Task 12 supplies the real view.
     private var onboardingContent: some View {
         Text("Welcome").environment(model).environment(self)
     }

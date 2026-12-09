@@ -16,6 +16,7 @@
 - **Not sandboxed.** Hardened runtime on, with entitlement `com.apple.security.automation.apple-events` = YES.
 - `Info.plist`: `LSUIElement` = YES (menu bar only, no Dock icon); `NSAppleEventsUsageDescription` = "Switchboard switches between light and dark mode for you."
 - Persistence: JSON in `~/Library/Application Support/Switchboard/modes.json`.
+- Wallpapers (user decision, 2026-12-09): every wallpaper a mode stores is a **copy** in `~/Library/Application Support/Switchboard/Wallpapers/<UUID>.<ext>`, made when picked, snapshotted or autosaved. Copies no mode references are deleted after each save.
 - Before **any** write to `com.apple.dock`, the app copies `~/Library/Preferences/com.apple.dock.plist` to `~/Library/Application Support/Switchboard/DockBackups/com.apple.dock-<ISO8601>.plist` (keep the newest 20). Before the first manual Dock experiment, a copy also goes to `backups/` in the project (gitignored).
 - Dock rewrite touches **only** `persistent-apps`. `persistent-others` (folders/stacks such as Downloads) and Trash are never written.
 - Home: created on first launch from a snapshot; cannot be deleted; never restricts (no hide, no quit, no guard).
@@ -56,7 +57,7 @@ switchboard/
    ├─ Package.swift                        swift-tools-version 6.2, platforms [.macOS(.v26)]
    ├─ Sources/SwitchboardCore/
    │  ├─ Model/       Mode.swift, ModeLibrary.swift
-   │  ├─ Storage/     ModeStore.swift
+   │  ├─ Storage/     ModeStore.swift, WallpaperLibrary.swift
    │  ├─ Dock/        DockTile.swift, DockLayout.swift
    │  ├─ Switching/   Ports.swift, SwitchEngine.swift, HomeSnapshotter.swift
    │  ├─ Strictness/  StrictnessPolicy.swift
@@ -103,7 +104,7 @@ Throwaway script `scripts/spike.swift` (kept in repo for reference). Read-only f
 
 ### Task 3: Model and JSON storage
 
-**Files:** `Model/Mode.swift`, `Model/ModeLibrary.swift`, `Storage/ModeStore.swift`, tests `ModeTests.swift`, `ModeStoreTests.swift`.
+**Files:** `Model/Mode.swift`, `Model/ModeLibrary.swift`, `Storage/ModeStore.swift`, `Storage/WallpaperLibrary.swift`, tests `ModeTests.swift`, `ModeStoreTests.swift`, `WallpaperLibraryTests.swift`.
 
 **Interfaces — Produces:**
 ```swift
@@ -127,6 +128,12 @@ public struct ModeLibrary: Codable, Equatable, Sendable {
   public var home: Mode { get }; public var activeMode: Mode { get }   // falls back to home
 }
 public enum ModeStoreError: Error, Equatable { case unreadable(movedTo: URL) }
+public struct WallpaperLibrary: Sendable {
+  public init(directory: URL)            // live: Application Support/Switchboard/Wallpapers
+  public func contains(_ url: URL) -> Bool
+  public func importImage(at source: URL) throws -> URL   // already inside → same URL; else copy to <UUID>.<ext>
+  public func removeUnreferenced(keeping referenced: Set<URL>) throws
+}
 public struct ModeStore: Sendable {
   public init(directory: URL)            // live: Application Support/Switchboard
   public func load() throws -> ModeLibrary?   // nil = no file yet (first launch)
@@ -134,7 +141,7 @@ public struct ModeStore: Sendable {
 }
 ```
 
-- [ ] Tests (temp directory per test): `roundTripsLibrary` (save then load returns equal value); `loadReturnsNilWhenNoFile`; `newCustomDefaultsToGentleGuard`; `corruptFileIsMovedAsideAndThrows` (write `"{not json"`, expect `.unreadable(movedTo:)` whose file name starts `modes.corrupt-` and exists, and `modes.json` no longer exists); `newerSchemaIsTreatedAsUnreadable` (`schemaVersion: 2`); `activeModeFallsBackToHomeForUnknownID`.
+- [ ] Tests (temp directory per test): `roundTripsLibrary` (save then load returns equal value); `loadReturnsNilWhenNoFile`; `newCustomDefaultsToGentleGuard`; `corruptFileIsMovedAsideAndThrows` (write `"{not json"`, expect `.unreadable(movedTo:)` whose file name starts `modes.corrupt-` and exists, and `modes.json` no longer exists); `newerSchemaIsTreatedAsUnreadable` (`schemaVersion: 2`); `activeModeFallsBackToHomeForUnknownID`; `importCopiesIntoLibrary` (new URL inside the directory, same bytes, source untouched); `importOfLibraryFileReturnsSameURL`; `importOfMissingFileThrows`; `removeUnreferencedDeletesOnlyOrphans`.
 - [ ] Run → FAIL; implement; run → PASS; commit `feat(core): mode model and JSON store`.
 
 ### Task 4: Dock layout transform
@@ -190,7 +197,8 @@ public struct SystemSnapshot: Equatable, Sendable { public var dockBundleIDs: [S
 **Interfaces — Produces:**
 ```swift
 public enum HomeSnapshotter {
-  public static func makeHome(dock: DockControlling, workspace: WorkspaceControlling,
+  /// Wallpaper: imported into `wallpapers` if the current file exists; nil if it is missing (Task 2 finding).
+  public static func makeHome(dock: DockControlling, workspace: WorkspaceControlling, wallpapers: WallpaperLibrary,
                               wallpaper: WallpaperControlling, appearance: AppearanceControlling) -> Mode
 }
 public struct SwitchReport: Equatable, Sendable { public var missingApps: [String]; public var failedSteps: [String] }
@@ -204,7 +212,7 @@ public struct SwitchReport: Equatable, Sendable { public var missingApps: [Strin
 
 - [ ] Order (spec): (1) `dock.setApps`, (2) for each running regular non-exempt app not in mode: `.justHide`/`.gentleGuard` → `hide`, `.quit`/`.strictBlock` → `quit`; Home → nothing, (3) `launch` each `openOnSwitch` app, (4) wallpaper if set and exists, (5) appearance. A failing step is recorded in `failedSteps` and the rest continue.
 - [ ] Serialization: a call made while `isSwitching` waits for the running switch, and only the latest pending request runs (intermediate ones are dropped).
-- [ ] Tests: `homeSnapshotCapturesDockWallpaperAppearance` (Home `isHome`, apps in Dock order, `openOnSwitch` false); `stepsRunInSpecOrder`; `homeNeverHidesOrQuits`; `hidesAppsOutsideModeByDefault`; `quitStrictnessQuitsInsteadOfHiding`; `neverTouchesExemptOrNonRegularApps`; `launchesOnlyOpenOnSwitchApps`; `missingWallpaperIsSkippedNotFatal`; `missingAppsReported`; `concurrentSwitchesRunLatestOnly` (A running, B then C requested → runs A then C).
+- [ ] Tests: `homeSnapshotCapturesDockWallpaperAppearance` (Home `isHome`, apps in Dock order, `openOnSwitch` false, wallpaper is a copy inside the library); `homeSnapshotWithDeletedWallpaperHasNoWallpaper`; `stepsRunInSpecOrder`; `homeNeverHidesOrQuits`; `hidesAppsOutsideModeByDefault`; `quitStrictnessQuitsInsteadOfHiding`; `neverTouchesExemptOrNonRegularApps`; `launchesOnlyOpenOnSwitchApps`; `missingWallpaperIsSkippedNotFatal`; `missingAppsReported`; `concurrentSwitchesRunLatestOnly` (A running, B then C requested → runs A then C).
 - [ ] Run → FAIL; implement; run → PASS; commit `feat(core): Home snapshot and switch engine`.
 
 ## Day 2 — Experience
@@ -235,7 +243,7 @@ enum HotkeyRegistrar { static func sync(_ modes: [Mode], onTrigger: @escaping (U
 
 - [ ] `NavigationSplitView`: sidebar = modes (+ / − buttons; − disabled for Home; delete asks for confirmation); detail = form with Name, Apps, Wallpaper, Appearance, Hotkey, Strictness (strictness picker hidden for Home with the note "Home never restricts apps").
 - [ ] Apps: `List` with `.onMove` (Dock order), `Toggle` for Open on switch, remove button, "Add App…" via `NSOpenPanel` (`allowedContentTypes: [.application]`, starting in `/Applications`) reading the bundle ID from `Bundle(url:)`; apps not resolvable via `NSWorkspace.urlForApplication(withBundleIdentifier:)` show "Not found".
-- [ ] Wallpaper: thumbnail + "Choose…" (`NSOpenPanel`, `.image`); missing file shows "File missing".
+- [ ] Wallpaper: thumbnail + "Choose…" (`NSOpenPanel`, `.image`) → `WallpaperLibrary.importImage`; no wallpaper shows "No wallpaper — switching here leaves the wallpaper as it is" (Home: "Choose a wallpaper for Home"); missing file shows "File missing".
 - [ ] Hotkey: `KeyboardShortcuts.Recorder` → `AppModel.update` stores `Hotkey(carbonKeyCode:carbonModifiers:)`.
 - [ ] Edits are saved immediately; they apply to the Dock/system on the next switch to that mode.
 - [ ] Verify (manual): create, rename, reorder, delete (including the active mode → lands in Home); relaunch shows the same data; commit `feat: mode editor window`.
@@ -253,7 +261,7 @@ public enum AutosaveReconciler {
 }
 ```
 
-- [ ] Rules: Dock order changed → `apps` follows `observed.dockBundleIDs`; kept apps keep `openOnSwitch`; newly pinned apps get `openOnSwitch = false` and a name; unpinned apps are removed. Wallpaper/appearance changed → copy into mode. Only fields that differ from `baseline` are written.
+- [ ] Rules: Dock order changed → `apps` follows `observed.dockBundleIDs`; kept apps keep `openOnSwitch`; newly pinned apps get `openOnSwitch = false` and a name; unpinned apps are removed. Wallpaper/appearance changed → copy into mode (the reconciler stores the observed URL; `AppModel` then replaces it with `WallpaperLibrary.importImage` before saving). Only fields that differ from `baseline` are written.
 - [ ] `SystemObserver`: polls the Dock (2 s) and wallpaper (5 s); listens to `DistributedNotificationCenter` `AppleInterfaceThemeChangedNotification`. Ignores everything while `engine.isSwitching` and for a 3 s settle period afterwards; at the end of the settle period it reads the system into the new `baseline`.
 - [ ] Tests: `noChangeReturnsNil`; `pinAddsAppWithOpenOnSwitchOff`; `unpinRemovesApp`; `reorderKeepsToggles`; `wallpaperChangeIsSaved`; `appearanceChangeIsSaved`; `stateMatchingBaselineIsIgnored` (Switchboard's own writes).
 - [ ] Run → FAIL; implement; run → PASS. Manual: pin an app in the Dock while in a custom mode → appears in the editor; switch modes → neither mode is altered by the switch itself. Commit `feat: autosave Dock, wallpaper and appearance changes`.

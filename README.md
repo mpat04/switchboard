@@ -1,7 +1,68 @@
 # Switchboard
 
-A native macOS menu bar app that switches your Mac between workspace modes: Dock apps, which apps are hidden or quit, wallpaper, and light/dark appearance.
-
-Work in progress. See `2026-12-09-switchboard-spec.md` for the spec.
+A native macOS menu bar app that switches your Mac between workspace modes. A mode sets the Dock apps, which apps stay open, the wallpaper, and light or dark appearance.
 
 Requires macOS 26 Tahoe. Not sandboxed; not distributed on the Mac App Store.
+
+![Menu panel](docs/images/menu-panel-light.png)
+
+## What it does
+
+- Click a mode in the menu bar panel (or press its hotkey) to switch the whole Mac at once.
+- **Home** is made on first launch from your current setup. It can't be deleted and never hides or quits anything.
+- Each mode has a strictness: leave other apps alone, hide them, or quit them. New modes hide other apps and show a gentle guard.
+- With the guard on, an app that opens in the wrong mode gets a small banner with **Hide again** or **Allow this session**.
+- Changes you make to the Dock, wallpaper or appearance while a mode is active are saved back into that mode.
+- Finder and Switchboard itself are never hidden or quit. Apps are quit with a normal quit request, so save prompts still appear.
+
+![Mode editor](docs/images/editor-custom-light.png)
+
+![Guard banner](docs/images/guard-banner-light.png)
+
+![Welcome tour](docs/images/onboarding-1-light.png)
+
+## Build
+
+You need Xcode 27 and macOS 26.
+
+```sh
+xcodebuild -project Switchboard.xcodeproj -scheme Switchboard -configuration Debug -derivedDataPath build build
+open build/Build/Products/Debug/Switchboard.app
+```
+
+Core logic has its own tests:
+
+```sh
+swift test --package-path Packages/SwitchboardCore
+```
+
+## Permissions
+
+Switching between light and dark goes through System Events, so macOS asks once for **Automation** access. If you said no, turn it on under System Settings > Privacy & Security > Automation > Switchboard > System Events. Everything else works without it.
+
+## Dock backups
+
+Before every change to the Dock, Switchboard copies your Dock preferences to:
+
+```
+~/Library/Application Support/Switchboard/DockBackups/com.apple.dock-<timestamp>.plist
+```
+
+The newest 20 are kept. Only the app tiles (`persistent-apps`) are rewritten; folders, stacks and the Trash are left alone. To restore one:
+
+```sh
+defaults import com.apple.dock ~/Library/Application\ Support/Switchboard/DockBackups/com.apple.dock-<timestamp>.plist
+killall Dock
+```
+
+## Where things live
+
+Everything is under `~/Library/Application Support/Switchboard/`: `modes.json`, `Wallpapers/` (a copy of each wallpaper a mode uses) and `DockBackups/`.
+
+## Known limits
+
+- Dynamic and aerial wallpapers may not round-trip; a mode may come back with a still image.
+- Debug builds are ad-hoc signed without the hardened runtime. Release signing is not set up yet.
+- Out of scope for v1: Focus, window layouts, Spaces, widgets, launch at login.
+
+See `2026-12-09-switchboard-spec.md` for the full spec.

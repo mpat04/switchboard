@@ -217,78 +217,176 @@ public struct SwitchReport: Equatable, Sendable { public var missingApps: [Strin
 
 ## Day 2 — Experience
 
-### Task 7: AppModel, menu bar, hotkeys
+### Day 2 shared rules (every Day 2 task)
 
-**Files:** `App/AppModel.swift`, `MenuBar/MenuBarContent.swift`, `Hotkeys/HotkeyRegistrar.swift`; modify `App/SwitchboardApp.swift`.
+- **Safety on this Mac:** the app is developed on the user's real Mac. Never switch it into a non-Home mode, never quit or hide the user's apps, never set the wallpaper, and never write the Dock except through code paths the task's unit tests exercise with fakes. Launching the built app is fine: first launch only *reads* the Dock/wallpaper/appearance to snapshot Home and writes `~/Library/Application Support/Switchboard/modes.json`. A switch to Home is safe (Dock already matches → no write; Home hides nothing).
+- **Build:** `xcodebuild -project Switchboard.xcodeproj -scheme Switchboard -configuration Debug -derivedDataPath build build` must print `** BUILD SUCCEEDED **` with no new Swift warnings. Core: `swift test --package-path Packages/SwitchboardCore` all green.
+- **Visual check:** every task that adds UI registers its views in the snapshot harness (Task 7) and renders them: `build/Build/Products/Debug/Switchboard.app/Contents/MacOS/Switchboard --render-snapshots /tmp/sb-snapshots` → PNGs in light and dark. Look at them (Read the PNGs) and fix anything misaligned, clipped or off-theme before committing. Don't commit the PNGs.
+- App target uses `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`; new folders under `Switchboard/` are picked up automatically (folder-synchronized group) — never edit `project.pbxproj` to add files.
+
+### Design system (user goal: clean animation, smooth onboarding, simple elegant theme, menu bar app, good icon)
+
+- **Native and quiet.** System font (SF Pro) only, sentence-case copy, SF Symbols for every UI glyph, no emoji, no custom fonts, no gradients in UI (the app icon is the only gradient).
+- **One accent.** `Color.accentColor` (asset `AccentColor`: `#0D9488` light, `#2DD4BF` dark). Everything else uses semantic system colours (`.primary`, `.secondary`, `.tertiary`, `Color(nsColor: .separatorColor)`). Accent marks only: the active mode, primary buttons, selection.
+- **Surfaces.** Standard window backgrounds; Liquid Glass (`.glassEffect`) only for floating UI (guard banner).
+- **`Theme` (Task 7, `Switchboard/Theme/Theme.swift`):** `Theme.Spacing` = 4, 8, 12, 16, 24, 32 (`xs…xxl`); `Theme.Radius` row 8, card 12, panel 18; `Theme.Motion.quick = .snappy(duration: 0.18)`, `.standard = .smooth(duration: 0.28)`, `.emphasized = .spring(response: 0.38, dampingFraction: 0.86)`; `Theme.Motion.resolve(_ animation: Animation, reduceMotion: Bool) -> Animation` returns `.easeInOut(duration: 0.15)` when reduce motion is on. Every animation in the app goes through `resolve` with `@Environment(\.accessibilityReduceMotion)`; under reduce motion, slide/scale transitions become `.opacity`.
+- **Motion meaning:** state changes animate (never instant), exits are faster than entrances, nothing loops forever, nothing animates on a timer except the banner's auto-dismiss.
+- **Mode symbols:** `Theme.modeSymbols` = `["house.fill", "briefcase.fill", "laptopcomputer", "book.fill", "graduationcap.fill", "paintbrush.pointed.fill", "camera.fill", "music.note", "gamecontroller.fill", "cup.and.saucer.fill", "leaf.fill", "moon.fill", "sun.max.fill", "figure.run", "hammer.fill", "chart.bar.fill"]`.
+- **Menu bar icon:** `MenuBarIcon.image` — an 18×18 pt template `NSImage` drawn in code matching the app icon: three horizontal tracks (1.5 pt lines, x 2…16 pt, at y 4.5 / 9 / 13.5 pt) with filled 5 pt knobs at 28 % / 68 % / 44 % of the track, the track line broken 1 pt either side of each knob. `isTemplate = true`, accessibility description "Switchboard".
+- **Accessibility:** every icon-only button has a label/help; text never below 11 pt; hover states on clickable rows; keyboard: Return triggers default buttons, Escape cancels sheets/dialogs.
+
+### Task 7: Theme, AppModel, menu bar panel, hotkeys, windows, snapshot harness
+
+**Files:**
+- Core: modify `Model/Mode.swift`; create `Model/ModeLibrary+Editing.swift`; tests `ModeEditingTests.swift`, extend `ModeTests.swift`.
+- App: create `Theme/Theme.swift`, `Theme/MenuBarIcon.swift`, `App/AppModel.swift`, `App/AppDelegate.swift`, `App/WindowManager.swift`, `MenuBar/MenuPanel.swift`, `MenuBar/ModeRow.swift`, `Hotkeys/HotkeyRegistrar.swift`, `Debug/PreviewSystem.swift`, `Debug/SnapshotRenderer.swift`; modify `App/SwitchboardApp.swift`.
+
+**Interfaces — Consumes:** everything in Tasks 3–6 (`ModeStore`, `WallpaperLibrary`, `HomeSnapshotter`, `SwitchEngine`, ports, live adapters `LiveDock()`, `LiveWorkspace()`, `LiveWallpaper()`, `LiveAppearance()`, `AppPaths.root/.wallpapers`).
 
 **Interfaces — Produces:**
 ```swift
-@Observable @MainActor final class AppModel {
-  var library: ModeLibrary; var lastReport: SwitchReport?; var storeWarning: String?
-  func switchTo(_ id: UUID) async
-  func addMode() -> UUID; func deleteMode(_ id: UUID)          // Home refused; active → switch to Home
-  func update(_ mode: Mode)                                      // saves; re-syncs hotkeys
+// Core
+extension Mode {   // new stored property, also a new init parameter `symbol: String? = nil` (placed after `name`)
+  public var symbol: String?                       // SF Symbol name; nil = default
+  public var displaySymbol: String { get }         // symbol ?? (isHome ? "house.fill" : "circle.grid.2x2.fill")
 }
-enum HotkeyRegistrar { static func sync(_ modes: [Mode], onTrigger: @escaping (UUID) -> Void) }
+extension ModeLibrary {
+  public mutating func add(_ mode: Mode)
+  public mutating func update(_ mode: Mode)        // replace by id; unknown id = no-op; isHome can never change
+  @discardableResult public mutating func remove(_ id: UUID) -> Bool   // false for Home/unknown; removing active → activeModeID = home.id
+  public var referencedWallpapers: Set<URL> { get }
+}
+// App
+@Observable @MainActor final class AppModel {
+  private(set) var library: ModeLibrary
+  private(set) var switchingTo: UUID?              // non-nil while a switch runs
+  private(set) var lastReport: SwitchReport?
+  private(set) var storeWarning: String?
+  private(set) var needsOnboarding: Bool           // !UserDefaults.standard.bool(forKey: "hasCompletedOnboarding")
+  var onModeSwitched: ((Mode) -> Void)?            // Tasks 9/10 hook in here
+  init(store:, wallpapers:, dock:, workspace:, wallpaper:, appearance:, registersHotkeys: Bool = true)  // all defaulted to live values
+  func switchTo(_ id: UUID) async
+  @discardableResult func addMode(name: String, symbol: String?) -> UUID
+  func deleteMode(_ id: UUID) async                // Home refused; active → switch to Home first, then remove
+  func update(_ mode: Mode)                        // library.update, save, prune wallpapers, re-sync hotkeys
+  func setWallpaper(_ source: URL?, for id: UUID) throws   // nil clears; else WallpaperLibrary.importImage
+  func completeOnboarding()
+  func resolvedAppURL(_ bundleID: String) -> URL?  // NSWorkspace lookup, for icons / "Not found"
+}
+@Observable @MainActor final class WindowManager {
+  init(model: AppModel)
+  func showEditor(selecting id: UUID? = nil)
+  func showOnboarding()
+}
+enum HotkeyRegistrar {
+  static func name(for id: UUID) -> KeyboardShortcuts.Name        // "mode-<uuid>"
+  static func sync(_ modes: [Mode], onTrigger: @escaping @MainActor (UUID) -> Void)
+  static func display(_ hotkey: Hotkey) -> String                  // e.g. "⌃⌥1"
+}
+enum SnapshotRenderer { static func register(_ name: String, size: CGSize, _ view: @escaping @MainActor (AppModel) -> AnyView) }
 ```
 
-- [ ] Launch: `ModeStore.load()`; nil → `HomeSnapshotter.makeHome`, save, active = Home; `.unreadable` → same, plus `storeWarning` shown as a disabled menu line.
-- [ ] Menu: one item per mode (checkmark on active, hotkey shown), divider, "Edit Modes…" (opens editor window via `openWindow(id: "editor")` + `NSApp.activate()`), "Quit Switchboard".
-- [ ] Hotkeys: `KeyboardShortcuts.Name("mode-\(id.uuidString)")`, set from `Mode.hotkey` (JSON is the source of truth), `onKeyUp` → `switchTo`. Names for deleted modes are reset.
-- [ ] Verify (manual): menu lists Home on a fresh App Support dir; switching from the menu and a hotkey both work; commit `feat: menu bar and per-mode hotkeys`.
+- [ ] **Core TDD first.** Tests: `displaySymbolDefaults` (Home → `house.fill`, custom → `circle.grid.2x2.fill`, explicit symbol wins); `roundTripsLibrary` still passes with a symbol set in `sampleLibrary()`; `addAppends`; `updateReplacesByID`; `updateKeepsHomeFlag` (passing a copy with `isHome` flipped does not change it); `removeRefusesHome`; `removeActiveFallsBackToHome`; `referencedWallpapersCollectsNonNil`. RED → implement → GREEN.
+- [ ] **Bootstrap** (in `AppModel.init`): `store.load()`; `nil` → `HomeSnapshotter.makeHome(...)`, library with Home active, save; `ModeStoreError.unreadable` (or any load error) → same, and `storeWarning = "Your saved modes couldn't be read, so Switchboard started fresh. The old file is kept in Application Support › Switchboard."`. Then `HotkeyRegistrar.sync` (if `registersHotkeys`). Exempt bundle IDs for the engine: `com.apple.finder` and `Bundle.main.bundleIdentifier`.
+- [ ] **`switchTo`**: sets `switchingTo`, awaits `engine.switchTo`, on non-superseded result sets `library.activeModeID`, saves, stores `lastReport`, calls `onModeSwitched`, clears `switchingTo` — all state changes animated by the views, not the model.
+- [ ] **App structure:** `SwitchboardApp` = `@NSApplicationDelegateAdaptor(AppDelegate.self)` + one `MenuBarExtra { MenuPanel() } label: { Image(nsImage: MenuBarIcon.image) }` with `.menuBarExtraStyle(.window)`, environment `appDelegate.model` and `appDelegate.windows`. `AppDelegate.applicationDidFinishLaunching`: run `SnapshotRenderer` if `--render-snapshots <dir>` is present (DEBUG only; renders, then `exit(0)`); else if `model.needsOnboarding` → `windows.showOnboarding()` (Task 12 supplies the view; until then show a placeholder `Text("Welcome")`).
+- [ ] **WindowManager:** AppKit `NSWindow` + `NSHostingController`, one instance per window kind (reused if open, brought to front), `NSApp.activate()`. Editor: titled/closable/miniaturizable/resizable, min 760×520, title "Switchboard", `toolbarStyle = .unified` (Task 8 supplies `EditorView`; placeholder until then). Onboarding: 560×460 fixed, `titlebarAppearsTransparent`, `.fullSizeContentView`, title hidden, not resizable, centred.
+- [ ] **MenuPanel** (width 300, padding 12):
+  - Header: active mode's `displaySymbol` in a 28 pt accent-tinted circle, caption "Switchboard" (secondary), active mode name (title3, semibold).
+  - Mode list (`ModeRow`, height 34, radius 8): symbol (accent when active, secondary otherwise), name, right side hotkey text (secondary, `HotkeyRegistrar.display`) or a small `ProgressView` while `switchingTo == id`. Active row background `Color.accentColor.opacity(0.14)` that **slides** between rows via `matchedGeometryEffect` (animation `Theme.Motion.emphasized`); hover background `.primary.opacity(0.06)` (`Theme.Motion.quick`). Click → `Task { await model.switchTo(id) }`. VoiceOver label "<name> mode", trait selected for active.
+  - Status line (fades in/out, `.standard`): `storeWarning`, or from `lastReport`: "N app(s) not found" / first failed step text, with `exclamationmark.triangle` in secondary.
+  - Footer after a divider, menu-like rows with hover: "Edit Modes…" (⌘,) → `windows.showEditor()`, "Welcome Tour" → `windows.showOnboarding()`, "Quit Switchboard" (⌘Q).
+- [ ] **Hotkeys:** `sync` sets each mode's shortcut from `Mode.hotkey` (JSON is the source of truth), replaces its `onKeyUp` handler, and resets names of modes no longer present (track registered IDs in a static set).
+- [ ] **Snapshot harness:** `PreviewSystem` = in-memory implementation of the four ports with sample data (Home + "Work" with hotkey ⌃⌥1, Home active); `AppModel.preview()` builds a model on it with a temp store dir and `registersHotkeys: false`. `SnapshotRenderer.renderAll(to:)` renders every registered view with `ImageRenderer` at scale 2 in light and dark (`NSAppearance(named:).performAsCurrentDrawingAppearance` + `.environment(\.colorScheme, …)`, opaque `windowBackgroundColor` background) to `<dir>/<name>-light.png` / `-dark.png`. Register `menu-panel` (300×auto, use 300×360).
+- [ ] Verify: core tests PASS; app builds; snapshots of `menu-panel` look right in both modes; launching the app shows the template icon in the menu bar and the panel opens (you cannot click it — verifying via snapshots is enough). Commit `feat: menu bar panel, app model, hotkeys and theme`.
 
 ### Task 8: Editor window
 
-**Files:** `Editor/EditorView.swift`, `Editor/ModeDetailView.swift`, `Editor/AppListSection.swift`, `Editor/WallpaperField.swift`; modify `SwitchboardApp.swift` (add `Window("Switchboard", id: "editor")`).
+**Files:** create `Editor/EditorView.swift`, `Editor/ModeDetailView.swift`, `Editor/AppListSection.swift`, `Editor/WallpaperField.swift`, `Editor/SymbolPicker.swift`, `Editor/StrictnessPicker.swift`; modify `App/WindowManager.swift` (use `EditorView`), `Debug/SnapshotRenderer.swift` (register views).
 
-- [ ] `NavigationSplitView`: sidebar = modes (+ / − buttons; − disabled for Home; delete asks for confirmation); detail = form with Name, Apps, Wallpaper, Appearance, Hotkey, Strictness (strictness picker hidden for Home with the note "Home never restricts apps").
-- [ ] Apps: `List` with `.onMove` (Dock order), `Toggle` for Open on switch, remove button, "Add App…" via `NSOpenPanel` (`allowedContentTypes: [.application]`, starting in `/Applications`) reading the bundle ID from `Bundle(url:)`; apps not resolvable via `NSWorkspace.urlForApplication(withBundleIdentifier:)` show "Not found".
-- [ ] Wallpaper: thumbnail + "Choose…" (`NSOpenPanel`, `.image`) → `WallpaperLibrary.importImage`; no wallpaper shows "No wallpaper — switching here leaves the wallpaper as it is" (Home: "Choose a wallpaper for Home"); missing file shows "File missing".
-- [ ] Hotkey: `KeyboardShortcuts.Recorder` → `AppModel.update` stores `Hotkey(carbonKeyCode:carbonModifiers:)`.
-- [ ] Edits are saved immediately; they apply to the Dock/system on the next switch to that mode.
-- [ ] Verify (manual): create, rename, reorder, delete (including the active mode → lands in Home); relaunch shows the same data; commit `feat: mode editor window`.
+**Interfaces — Consumes:** `AppModel` (`library`, `update`, `addMode`, `deleteMode`, `setWallpaper`, `resolvedAppURL`), `HotkeyRegistrar.name(for:)`, `Theme`. **Produces:** `SymbolPicker(selection: Binding<String?>)` (reused by Task 12).
+
+- [ ] `NavigationSplitView`: sidebar = modes (symbol + name; Home first), `+` button (adds "New Mode", selects it, list insertion animated with `.standard`), selection persists; detail = `ModeDetailView` for the selection, or a centred secondary "Select a mode" empty state.
+- [ ] Detail (grouped `Form`, sections in this order):
+  - **Mode:** Name `TextField`; Symbol button showing the current symbol that opens a popover `SymbolPicker` (8-column grid of `Theme.modeSymbols`, 32 pt cells, selected cell has an accent ring, selection change animated `.quick`).
+  - **Dock apps:** rows in mode order — app icon (`NSWorkspace.shared.icon(forFile:)`, 20 pt), name, "Not found" capsule (secondary) when `resolvedAppURL` is nil, `Toggle("Open on switch")` (`.switch`, `.mini`), remove button (`minus.circle.fill`, labelled "Remove <name>"). Drag to reorder (`.onMove`) must work. "Add App…" → `NSOpenPanel` (`allowedContentTypes: [.application]`, directory `/Applications`, multiple selection), bundle ID via `Bundle(url:)`, duplicates ignored. Row insert/remove animated.
+  - **Look:** Wallpaper — 96×60 thumbnail (radius 6, `.separatorColor` hairline) + "Choose…" (`NSOpenPanel`, `.image`) → `setWallpaper`, "Clear" when set; caption when nil: Home → "Choose a wallpaper for Home.", others → "No wallpaper — switching here leaves the wallpaper as it is."; "File missing" when the file is gone. Appearance — segmented `Picker` Light (`sun.max`) / Dark (`moon`).
+  - **Hotkey:** `KeyboardShortcuts.Recorder(for: HotkeyRegistrar.name(for: mode.id))` with `onChange` → `mode.hotkey = Hotkey(carbonKeyCode:carbonModifiers:)` (or nil) → `update`.
+  - **Strictness** (custom modes only; Home shows the caption "Home never restricts apps."): `StrictnessPicker` — radio list, each option title + one-line description, exactly:
+    - Just hide — "Other apps are hidden. Bring them back any time."
+    - Hide + gentle guard — "Hidden, and a small banner appears if one comes to the front."
+    - Quit — "Other apps are asked to quit when you switch."
+    - Strict block — "Other apps quit, and quit again if opened, until you switch modes."
+  - **Delete** (custom modes only): destructive button → confirmation dialog title "Delete “<name>”?", message "This can't be undone.", buttons Delete (destructive) / Cancel → `deleteMode`.
+- [ ] Every edit calls `model.update` immediately (edits apply on the next switch to that mode).
+- [ ] Register snapshots `editor-home` and `editor-custom` (900×640, `KeyboardShortcuts.Recorder` may render blank in snapshots — acceptable). Verify, build, commit `feat: mode editor window`.
 
 ### Task 9: Autosave
 
-**Files:** core `Autosave/AutosaveReconciler.swift`, test `AutosaveReconcilerTests.swift`; app `System/SystemObserver.swift`; modify `AppModel`.
+**Files:** core `Autosave/AutosaveReconciler.swift`, test `AutosaveReconcilerTests.swift`; app `System/SystemObserver.swift`; modify `App/AppModel.swift`.
 
 **Interfaces — Produces:**
 ```swift
 public enum AutosaveReconciler {
-  /// `baseline` = the system state read back after Switchboard's last switch settled (or the last accepted change).
+  /// `baseline` = system state read after Switchboard's last switch settled (or the last accepted change).
   /// Returns the updated mode, or nil when `observed` matches `baseline` (nothing the user did).
-  public static func reconcile(mode: Mode, baseline: SystemSnapshot, observed: SystemSnapshot) -> Mode?
+  public static func reconcile(mode: Mode, baseline: SystemSnapshot, observed: SystemSnapshot,
+                               appName: (String) -> String) -> Mode?
+}
+@MainActor final class SystemObserver {
+  init(dock: DockControlling, wallpaper: WallpaperControlling, appearance: AppearanceControlling,
+       onUserChange: @escaping @MainActor (_ baseline: SystemSnapshot, _ observed: SystemSnapshot) -> Void)
+  func start()                                   // baseline = snapshot(); begin watching
+  func suspend()                                 // a switch is starting: ignore everything
+  func resume(settle: Duration = .seconds(3))    // after the settle period: baseline = snapshot(), watch again
+  func snapshot() -> SystemSnapshot
 }
 ```
 
-- [ ] Rules: Dock order changed → `apps` follows `observed.dockBundleIDs`; kept apps keep `openOnSwitch`; newly pinned apps get `openOnSwitch = false` and a name; unpinned apps are removed. Wallpaper/appearance changed → copy into mode (the reconciler stores the observed URL; `AppModel` then replaces it with `WallpaperLibrary.importImage` before saving). Only fields that differ from `baseline` are written.
-- [ ] `SystemObserver`: polls the Dock (2 s) and wallpaper (5 s); listens to `DistributedNotificationCenter` `AppleInterfaceThemeChangedNotification`. Ignores everything while `engine.isSwitching` and for a 3 s settle period afterwards; at the end of the settle period it reads the system into the new `baseline`.
-- [ ] Tests: `noChangeReturnsNil`; `pinAddsAppWithOpenOnSwitchOff`; `unpinRemovesApp`; `reorderKeepsToggles`; `wallpaperChangeIsSaved`; `appearanceChangeIsSaved`; `stateMatchingBaselineIsIgnored` (Switchboard's own writes).
-- [ ] Run → FAIL; implement; run → PASS. Manual: pin an app in the Dock while in a custom mode → appears in the editor; switch modes → neither mode is altered by the switch itself. Commit `feat: autosave Dock, wallpaper and appearance changes`.
+- [ ] Rules: only fields that differ between `baseline` and `observed` are written. Dock order changed → `apps` follows `observed.dockBundleIDs`; kept apps keep `openOnSwitch` and name; newly pinned apps get `openOnSwitch = false` and `appName(id)`; unpinned apps are removed. Wallpaper/appearance changed → copied into the mode.
+- [ ] Tests: `noChangeReturnsNil`; `pinAddsAppWithOpenOnSwitchOff`; `unpinRemovesApp`; `reorderKeepsToggles`; `wallpaperChangeIsSaved`; `appearanceChangeIsSaved`; `stateMatchingBaselineIsIgnored` (mode differs from system, system unchanged since baseline → nil); `onlyChangedFieldsAreWritten` (user changed appearance only → mode's apps untouched even though they differ from the Dock).
+- [ ] `SystemObserver`: Dock polled every 2 s, wallpaper every 5 s, appearance via `DistributedNotificationCenter` `AppleInterfaceThemeChangedNotification` (plus the poll). After `onUserChange`, baseline = observed.
+- [ ] `AppModel`: owns an observer (started after bootstrap); `switchTo` calls `suspend()` before and `resume()` after the engine; the user-change handler runs the reconciler on the active mode, imports a changed wallpaper with `WallpaperLibrary.importImage` (skip the wallpaper change if the import fails), then `update`. Review Focus 3: no autosave while a switch runs or settles.
+- [ ] Verify: tests PASS, app builds; commit `feat: autosave Dock, wallpaper and appearance changes`.
 
-### Task 10: Strictness guard
+### Task 10: Strictness guard and banner
 
-**Files:** core `Strictness/StrictnessPolicy.swift`, test `StrictnessPolicyTests.swift`; app `Guard/StrictnessGuard.swift`, `Guard/GuardBannerPanel.swift`, `Guard/GuardBannerView.swift`.
+**Files:** core `Strictness/StrictnessPolicy.swift`, test `StrictnessPolicyTests.swift`; app `Guard/StrictnessGuard.swift`, `Guard/GuardBannerPanel.swift`, `Guard/GuardBannerView.swift`; modify `App/AppModel.swift` (own and start the guard), `Debug/SnapshotRenderer.swift`.
 
 **Interfaces — Produces:**
 ```swift
 public enum GuardEvent: Sendable { case launched, activated }
 public enum GuardAction: Equatable, Sendable { case none, showBanner, quit }
 public enum StrictnessPolicy {
-  public static func action(for event: GuardEvent, app: RunningApp, mode: Mode,
-                            exempt: Set<String>, allowedThisSession: Set<String>,
-                            lastQuitAt: Date?, now: Date) -> GuardAction
+  public static let requitInterval: TimeInterval = 10
+  public static func action(for event: GuardEvent, app: RunningApp, mode: Mode, exempt: Set<String>,
+                            allowedThisSession: Set<String>, lastQuitAt: Date?, now: Date) -> GuardAction
 }
 ```
 
-- [ ] Rules: `.none` if Home, exempt, not regular, in mode, or session-allowed. `.justHide` / `.quit` → `.none`. `.gentleGuard` → `.activated` gives `.showBanner`, `.launched` gives `.none`. `.strictBlock` → `.quit`, unless `lastQuitAt` is under 10 s ago → `.none` (Review Focus 4).
-- [ ] Tests: one per rule above, plus `quitIsThrottledFor10Seconds`.
-- [ ] `StrictnessGuard` observes `NSWorkspace.didLaunchApplicationNotification` / `didActivateApplicationNotification`, applies the policy, and clears `allowedThisSession` on every mode switch. Banner: non-activating `NSPanel`, top-centre of the active screen, copy per Global Constraints; **Hide again** hides the app, **Allow this session** adds its bundle ID to the set; dismisses itself after 8 s.
-- [ ] Verify: tests PASS; manual run of each level against TextEdit. Commit `feat: strictness guard and banner`.
+- [ ] Rules: `.none` if Home, `bundleID` nil, exempt, not regular, in the mode, or session-allowed. `.justHide` / `.quit` → `.none`. `.gentleGuard` → `.activated` gives `.showBanner`, `.launched` gives `.none`. `.strictBlock` → `.quit` for both events, unless `lastQuitAt` is less than `requitInterval` before `now` → `.none` (Review Focus 4).
+- [ ] Tests: one per rule above plus `quitIsThrottledFor10Seconds` and `quitAllowedAgainAfter10Seconds`.
+- [ ] `StrictnessGuard` observes `NSWorkspace.didLaunchApplicationNotification` / `didActivateApplicationNotification`, applies the policy to the active mode, quits via `WorkspaceControlling.quit` (recording `lastQuitAt` per bundle ID), and clears `allowedThisSession` and `lastQuitAt` whenever `AppModel.onModeSwitched` fires.
+- [ ] Banner: one at a time (a new one replaces the old). `GuardBannerPanel` = `NSPanel` (`.nonactivatingPanel`, `.borderless`, level `.statusBar`, clear background, `hasShadow = false`, `collectionBehavior [.canJoinAllSpaces, .fullScreenAuxiliary]`), 420×88, top-centre of the screen with the mouse, 12 pt below the menu bar. `GuardBannerView`: glass card (`.glassEffect(.regular, in: .rect(cornerRadius: 18))`), app icon 32 pt, headline exactly `"<App> isn't in <Mode> mode"`, buttons **Hide again** (`.borderedProminent`, hides the app) and **Allow this session** (`.bordered`, adds the bundle ID to the allowed set). Enters by sliding down 12 pt + fading in (`.emphasized`), leaves by sliding up + fading out (`.quick`), auto-dismisses after 8 s; reduce motion → fade only.
+- [ ] Register snapshot `guard-banner` (420×88). Verify, build, commit `feat: strictness guard and banner`. (No manual run on this Mac — see shared rules.)
+
+### Task 12: Onboarding tour
+
+**Files:** create `Onboarding/OnboardingView.swift`, `Onboarding/OnboardingStep.swift`, `Onboarding/MenuBarHint.swift`; modify `App/WindowManager.swift` (use `OnboardingView`), `Debug/SnapshotRenderer.swift`.
+
+**Interfaces — Consumes:** `AppModel` (`library.home`, `addMode`, `completeOnboarding`, `resolvedAppURL`), `WindowManager.showEditor`, `SymbolPicker`, `MenuBarIcon.image`, `LiveAppearance`, `Theme`.
+
+- [ ] Five steps in a 560×460 window, page dots at the bottom (accent for current; dot change animated `.quick`), Back (hidden on step 1) and a default primary button (Return). Content changes slide horizontally in the direction of travel with fade (`.asymmetric` move + opacity, `.standard`); reduce motion → crossfade. Copy exactly:
+  1. **Welcome** — app icon (`NSApp.applicationIconImage`, 96 pt, scales in from 0.9 with `.emphasized` on appear), title "Welcome to Switchboard", body "Switch your whole Mac between modes — Dock, open apps, wallpaper and light or dark — in one click." Button "Get Started".
+  2. **Meet Home** — title "This is Home", body "We saved your current setup as Home. You can always switch back to it." Shows up to 12 of Home's Dock app icons (36 pt) in a row that fade/rise in one after another (0.04 s stagger), then an appearance chip ("Light"/"Dark" with symbol) and the wallpaper thumbnail if Home has one, else the caption "No wallpaper saved — choose one in the editor." Button "Continue".
+  3. **Light and dark** — title "Light and dark", body "Switchboard switches appearance through System Events. macOS asks for permission once." Button "Allow Access" runs `tell application "System Events" to tell appearance preferences to get dark mode` via `NSAppleScript`; success → accent `checkmark.circle.fill` + "Allowed"; failure → "Not allowed. You can change this later in System Settings › Privacy & Security › Automation." Primary button "Continue" (allowed either way).
+  4. **Your first mode** — title "Make your first mode", body "Give it a name and a symbol. You'll add apps and a hotkey in the editor." Name field (placeholder "Work") + inline `SymbolPicker`. Primary "Create Mode" (disabled while the name is blank) → `addMode`, then advance; secondary "Skip for now".
+  5. **All set** — `MenuBarHint`: a faux menu-bar strip (rounded, `.bar` material) with the template icon highlighted and a small arrow pointing to it, gently nudging up 3 pt twice on appear (not looping). Title "You're all set", body "Switchboard lives in your menu bar. Click it to switch modes, or press a mode's hotkey." Buttons "Open Editor" (secondary → `completeOnboarding`, close, `showEditor` selecting the created mode if any) and "Done" (primary → `completeOnboarding`, close).
+- [ ] Closing the window early also counts as completed (don't nag on every launch). "Welcome Tour" from the menu always shows it again from step 1.
+- [ ] Register snapshots `onboarding-1` … `onboarding-5` (560×460). Verify, build, commit `feat: onboarding tour`.
 
 ### Task 11: Polish, README, final pass
 
-- [ ] Menu bar icon reflects the active mode (SF Symbol + mode name tooltip); `lastReport` problems appear as a menu line ("2 apps not found").
-- [ ] README: what it does, screenshots, build steps, permissions (Automation), how Dock backups work and how to restore one (`defaults import com.apple.dock <backup>; killall Dock`), known limits (dynamic wallpapers may not round-trip).
-- [ ] Full manual checklist: first launch creates Home; each strictness level; hotkeys; autosave; two displays (if available); relaunch persists; restore a Dock backup.
-- [ ] Core tests PASS, app build succeeds; commit `docs: README` and push.
+- [ ] Re-render every snapshot in light and dark; fix inconsistencies in spacing, radii, colour and copy against the design system.
+- [ ] README: what it does (short), a screenshot of the menu panel and editor (from the snapshots, saved under `docs/images/`), build steps, permissions (Automation), Dock backups and how to restore one (`defaults import com.apple.dock <backup>; killall Dock`), known limits (dynamic wallpapers may not round-trip; Debug builds are ad-hoc signed without hardened runtime).
+- [ ] Core tests PASS, app builds clean; commit `docs: README and polish` and push.

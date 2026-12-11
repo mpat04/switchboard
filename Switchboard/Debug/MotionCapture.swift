@@ -9,6 +9,19 @@ enum MotionCapture {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         captureIcon(to: directory)
         captureTour(to: directory)
+        captureStatusItem(to: directory)
+    }
+
+    /// The real MenuBarExtra status item, rendered from its own status-bar window.
+    private static func captureStatusItem(to directory: URL) {
+        pump(1.0)
+        let statusWindows = NSApp.windows.filter { String(describing: type(of: $0)).contains("StatusBar") }
+        print("status windows: \(statusWindows.map { "\(type(of: $0)) \($0.frame)" })")
+        for (index, window) in statusWindows.enumerated() {
+            guard let view = window.contentView else { continue }
+            print("status item appearance: \(view.effectiveAppearance.name.rawValue)")
+            save(view, "statusitem-\(index)", to: directory)
+        }
     }
 
     // MARK: Tour

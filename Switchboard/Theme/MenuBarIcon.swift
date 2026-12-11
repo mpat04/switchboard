@@ -5,8 +5,9 @@ enum MenuBarIcon {
     static let image: NSImage = {
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
             NSColor.black.setFill()
-            let tracks: [(y: CGFloat, knob: CGFloat)] = [(13.5, 0.28), (9, 0.68), (4.5, 0.44)]
-            let left: CGFloat = 2, right: CGFloat = 16, radius: CGFloat = 2.5, gap: CGFloat = 1, line: CGFloat = 1.5
+            // Matches SF Symbols' regular weight at 18 pt: thin tracks, small knobs, clear space between rows.
+            let tracks: [(y: CGFloat, knob: CGFloat)] = [(14, 0.28), (9, 0.68), (4, 0.44)]
+            let left: CGFloat = 2, right: CGFloat = 16, radius: CGFloat = 2, gap: CGFloat = 1, line: CGFloat = 1.25
             for track in tracks {
                 let knobX = left + (right - left) * track.knob
                 let segments = [(left, knobX - radius - gap), (knobX + radius + gap, right)]

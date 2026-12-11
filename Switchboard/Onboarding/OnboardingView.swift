@@ -54,9 +54,14 @@ struct OnboardingView: View {
         let direction: CGFloat = movingForward ? 1 : -1
         let offset = isNew ? (arrived ? 0 : direction * distance) : (arrived ? -direction * distance : 0)
         let visible = isNew ? arrived : !arrived
+        // The fades are timed apart from the slide: the old page clears quickly and the new one fades in a beat
+        // later, so the two titles never sit on top of each other mid-slide.
+        let fade = isNew
+            ? Theme.Motion.resolve(Theme.Motion.standard, reduceMotion: reduceMotion).delay(0.06)
+            : Theme.Motion.resolve(Theme.Motion.quick, reduceMotion: reduceMotion)
         page(shown)
             .offset(x: offset)
-            .opacity(visible ? 1 : 0)
+            .animation(fade) { $0.opacity(visible ? 1 : 0) }
             .allowsHitTesting(isNew)
             .accessibilityHidden(!isNew)
             // The new page's own first appearance starts the slide, so it always begins off to the side.

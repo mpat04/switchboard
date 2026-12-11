@@ -4,7 +4,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Built on first use. In a snapshot run this is the preview model, so the real Mac is never read or touched.
     lazy var model: AppModel = {
         #if DEBUG
-        if Self.snapshotDirectory != nil { return AppModel.preview() }
+        if Self.snapshotDirectory != nil || Self.motionDirectory != nil { return AppModel.preview() }
         #endif
         return AppModel()
     }()
@@ -16,6 +16,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             SnapshotRenderer.renderAll(to: directory)
             exit(0)
         }
+        if let directory = Self.motionDirectory {
+            MotionCapture.run(to: directory)
+            exit(0)
+        }
         #endif
         if model.needsOnboarding { windows.showOnboarding() }
     }
@@ -25,6 +29,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private static var snapshotDirectory: URL? {
         let arguments = CommandLine.arguments
         guard let flag = arguments.firstIndex(of: "--render-snapshots"), flag + 1 < arguments.count else { return nil }
+        return URL(fileURLWithPath: arguments[flag + 1], isDirectory: true)
+    }
+
+    /// The value after `--capture-motion`, if present.
+    private static var motionDirectory: URL? {
+        let arguments = CommandLine.arguments
+        guard let flag = arguments.firstIndex(of: "--capture-motion"), flag + 1 < arguments.count else { return nil }
         return URL(fileURLWithPath: arguments[flag + 1], isDirectory: true)
     }
     #endif

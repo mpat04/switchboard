@@ -33,7 +33,6 @@ struct MenuPanel: View {
             VStack(spacing: 2) {
                 PanelButton(title: "Edit Modes…", shortcut: "⌘,") { windows.showEditor() }
                     .keyboardShortcut(",")
-                PanelButton(title: "Welcome Tour", shortcut: nil) { windows.showOnboarding() }
                 PanelButton(title: "Quit Switchboard", shortcut: "⌘Q") { NSApplication.shared.terminate(nil) }
                     .keyboardShortcut("q")
             }

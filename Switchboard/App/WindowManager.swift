@@ -35,6 +35,7 @@ import SwiftUI
         present(editorWindow)
     }
 
+    /// Shown once, on first launch; closing it at any step marks the tour done.
     func showOnboarding() {
         if onboardingWindow == nil {
             let window = NSWindow(contentViewController: NSHostingController(rootView: AnyView(onboardingContent)))
@@ -57,9 +58,6 @@ import SwiftUI
                 }
             }
             onboardingWindow = window
-        } else if let controller = onboardingWindow?.contentViewController as? NSHostingController<AnyView> {
-            // Already open: start the tour over at step 1.
-            controller.rootView = AnyView(onboardingContent.id(UUID()))
         }
         present(onboardingWindow)
     }

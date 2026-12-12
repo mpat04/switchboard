@@ -16,6 +16,7 @@ Requires macOS 26 Tahoe. Not sandboxed; not distributed on the Mac App Store.
   - **Quit**: they're asked to quit when you switch.
   - **Strict block**: they quit when you switch, and quit again if opened, until you switch modes.
 - Changes you make to the Dock, wallpaper or appearance while a mode is active are saved back into that mode.
+- Changing the active mode's light or dark setting in the editor applies it right away.
 - Setting light or dark turns off macOS's Auto appearance. Turn it back on in System Settings > Appearance if you want it.
 - Finder and Switchboard itself are never hidden or quit. Apps are quit with a normal quit request, so save prompts still appear.
 
@@ -24,6 +25,16 @@ Requires macOS 26 Tahoe. Not sandboxed; not distributed on the Mac App Store.
 ![Guard banner](docs/images/guard-banner-light.png)
 
 ![Welcome tour](docs/images/onboarding-1-light.png)
+
+## Download
+
+1. Download `Switchboard-<version>.zip` from the [latest release](https://github.com/mpat04/switchboard/releases/latest).
+2. Optional: check that the file wasn't altered on the way. In Terminal, in the folder with the download, run
+   `shasum -a 256 Switchboard-<version>.zip` and compare the result with the checksum in the release notes. They must match exactly.
+3. Unzip it and drag **Switchboard** into your **Applications** folder.
+4. Open it. The first time, macOS says it can't verify the developer, because Switchboard isn't notarized by Apple (that needs a paid Apple Developer account). Click **Done**, then go to **System Settings › Privacy & Security**, scroll down, and click **Open Anyway** next to Switchboard. You only do this once.
+
+Every release is built from the tagged source in this repository, so you can also read the code or build it yourself (below). To start Switchboard when you log in, add it in **System Settings › General › Login Items**.
 
 ## Build
 

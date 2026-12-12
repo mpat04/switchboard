@@ -75,3 +75,7 @@ If `modes.json` can't be read, Switchboard moves it aside as `modes.corrupt-<tim
 - Out of scope for v1: Focus, window layouts, Spaces, widgets, launch at login.
 
 See `2026-12-09-switchboard-spec.md` for the full spec.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

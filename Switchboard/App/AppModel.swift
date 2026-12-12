@@ -23,6 +23,7 @@ import SwitchboardCore
     @ObservationIgnored private let registersHotkeys: Bool
     @ObservationIgnored private let workspace: WorkspaceControlling
     @ObservationIgnored private let wallpaper: WallpaperControlling
+    @ObservationIgnored private let appearance: AppearanceControlling
     @ObservationIgnored private var observer: SystemObserver?
     @ObservationIgnored private var strictnessGuard: StrictnessGuard?
     /// Decided once at launch: whether this session may write `modes.json` and delete wallpaper copies.
@@ -42,6 +43,7 @@ import SwitchboardCore
         self.registersHotkeys = registersHotkeys
         self.workspace = workspace
         self.wallpaper = wallpaper
+        self.appearance = appearance
         needsOnboarding = !UserDefaults.standard.bool(forKey: "hasCompletedOnboarding")
         engine = SwitchEngine(dock: dock, workspace: workspace, wallpaper: wallpaper, appearance: appearance,
                               exemptBundleIDs: Set(["com.apple.finder", Bundle.main.bundleIdentifier].compactMap { $0 }))
@@ -153,9 +155,16 @@ import SwitchboardCore
     }
 
     func update(_ mode: Mode) {
+        let live = library.modes.first { $0.id == mode.id }.flatMap {
+            LiveAppearanceEdit.target(old: $0, new: mode, activeModeID: library.activeModeID,
+                                      isSwitching: isSwitchPending)
+        }
         library.update(mode)
         persist()
         syncHotkeys()
+        // Light/dark on the active mode takes effect now. The watcher then sees the same value the mode
+        // already holds, so nothing else changes.
+        if let live { Task { try? await appearance.set(live) } }
     }
 
     /// Copies `source` into the wallpaper library; nil clears the mode's wallpaper.

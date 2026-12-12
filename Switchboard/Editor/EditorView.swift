@@ -38,7 +38,10 @@ struct EditorView: View {
             }
         }
         .onAppear {
-            selection = windows.requestedSelection ?? initialSelection ?? UUID(uuidString: storedSelection)
+            let wanted = windows.requestedSelection ?? initialSelection ?? UUID(uuidString: storedSelection)
+            // A remembered mode that no longer exists falls back to Home, so the sidebar always shows a selection.
+            selection = wanted.flatMap { id in model.library.modes.contains { $0.id == id } ? id : nil }
+                ?? model.library.home.id
             windows.consumeRequestedSelection()
         }
         .onChange(of: windows.requestedSelection) { _, new in
@@ -50,7 +53,8 @@ struct EditorView: View {
             if let selection, !ids.contains(selection) { self.selection = model.library.home.id }
         }
         .onChange(of: selection) { _, new in
-            if let new { storedSelection = new.uuidString }
+            // Snapshot runs pass an explicit selection and must not overwrite the real remembered one.
+            if let new, initialSelection == nil { storedSelection = new.uuidString }
         }
     }
 

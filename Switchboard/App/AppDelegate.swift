@@ -20,6 +20,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MotionCapture.run(to: directory)
             exit(0)
         }
+        // Shows this run in the Dock and app switcher so UI tools can find it. Real launches stay menu-bar only.
+        if CommandLine.arguments.contains("--debug-regular") { NSApp.setActivationPolicy(.regular) }
+        if CommandLine.arguments.contains("--debug-open-editor") { windows.showEditor(selecting: nil) }
         #endif
         if model.needsOnboarding { windows.showOnboarding() }
     }

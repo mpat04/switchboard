@@ -22,6 +22,7 @@ import SwitchboardCore
     @ObservationIgnored private let engine: SwitchEngine
     @ObservationIgnored private let registersHotkeys: Bool
     @ObservationIgnored private let workspace: WorkspaceControlling
+    @ObservationIgnored private let wallpaper: WallpaperControlling
     @ObservationIgnored private var observer: SystemObserver?
     @ObservationIgnored private var strictnessGuard: StrictnessGuard?
     /// Decided once at launch: whether this session may write `modes.json` and delete wallpaper copies.
@@ -40,6 +41,7 @@ import SwitchboardCore
         self.wallpapers = wallpapers
         self.registersHotkeys = registersHotkeys
         self.workspace = workspace
+        self.wallpaper = wallpaper
         needsOnboarding = !UserDefaults.standard.bool(forKey: "hasCompletedOnboarding")
         engine = SwitchEngine(dock: dock, workspace: workspace, wallpaper: wallpaper, appearance: appearance,
                               exemptBundleIDs: Set(["com.apple.finder", Bundle.main.bundleIdentifier].compactMap { $0 }))
@@ -105,6 +107,13 @@ import SwitchboardCore
 
     func switchTo(_ id: UUID) async {
         guard let mode = library.modes.first(where: { $0.id == id }) else { return }
+        // Leaving a mode that has no wallpaper (Home when its first-launch snapshot found none):
+        // save the one on screen, so switching back restores it.
+        if id != library.activeModeID,
+           let leaving = library.modes.first(where: { $0.id == library.activeModeID }),
+           let filled = WallpaperCapture.filling(leaving, current: wallpaper.current(), library: wallpapers) {
+            update(filled)
+        }
         let ticket = switches.begin(id)
         if ticket.suspendsObserver { observer?.suspend() }
         defer {

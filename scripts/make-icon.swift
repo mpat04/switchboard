@@ -25,8 +25,9 @@ func render(size: Int) -> NSBitmapImageRep {
     NSGraphicsContext.saveGraphicsState()
     let shadow = NSShadow()
     shadow.shadowColor = NSColor.black.withAlphaComponent(0.35)
-    shadow.shadowOffset = NSSize(width: 0, height: -12)
-    shadow.shadowBlurRadius = 28
+    // Shadow metrics are in device pixels and ignore the CTM, so scale them with the canvas.
+    shadow.shadowOffset = NSSize(width: 0, height: -12 * s)
+    shadow.shadowBlurRadius = 28 * s
     shadow.set()
     NSColor(white: 0.12, alpha: 1).setFill()
     squircle.fill()
@@ -72,8 +73,8 @@ func render(size: Int) -> NSBitmapImageRep {
         NSGraphicsContext.saveGraphicsState()
         let knobShadow = NSShadow()
         knobShadow.shadowColor = NSColor.black.withAlphaComponent(0.45)
-        knobShadow.shadowOffset = NSSize(width: 0, height: -6)
-        knobShadow.shadowBlurRadius = 14
+        knobShadow.shadowOffset = NSSize(width: 0, height: -6 * s)
+        knobShadow.shadowBlurRadius = 14 * s
         knobShadow.set()
         row.color.setFill()
         NSBezierPath(ovalIn: CGRect(x: knobX - 54, y: row.y - 54, width: 108, height: 108)).fill()
@@ -84,7 +85,9 @@ func render(size: Int) -> NSBitmapImageRep {
     return rep
 }
 
-let iconset = URL(fileURLWithPath: "Switchboard/Assets.xcassets/AppIcon.appiconset")
+// ICON_OUT renders somewhere else first, to compare before replacing the real icon set.
+let iconset = URL(fileURLWithPath: ProcessInfo.processInfo.environment["ICON_OUT"]
+    ?? "Switchboard/Assets.xcassets/AppIcon.appiconset")
 var images: [[String: String]] = []
 for points in [16, 32, 128, 256, 512] {
     for scale in [1, 2] {

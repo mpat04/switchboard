@@ -10,6 +10,21 @@ enum MotionCapture {
         captureIcon(to: directory)
         captureTour(to: directory)
         captureStatusItem(to: directory)
+        captureEditor(to: directory)
+    }
+
+    /// The editor opened the way the app opens it (no explicit selection), so a stale remembered selection is exercised.
+    private static func captureEditor(to directory: URL) {
+        let model = AppModel.preview()
+        let root = EditorView().environment(model).environment(WindowManager(model: model))
+        let hosting = NSHostingView(rootView: root)
+        let window = NSWindow(contentRect: CGRect(x: -4000, y: -4000, width: 900, height: 640),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = hosting
+        window.orderFrontRegardless()
+        pump(0.8)
+        save(hosting, "editor-live-selection", to: directory)
+        window.orderOut(nil)
     }
 
     /// The real MenuBarExtra status item, rendered from its own status-bar window.

@@ -57,8 +57,10 @@ The newest 20 are kept. Only the app tiles (`persistent-apps`) are rewritten; fo
 ```sh
 ls ~/Library/Application\ Support/Switchboard/DockBackups/
 defaults import com.apple.dock ~/Library/Application\ Support/Switchboard/DockBackups/com.apple.dock-<timestamp>.plist
-killall Dock
+killall -KILL Dock
 ```
+
+Use `-KILL`: a Dock that quits normally can save its old app list over the one you just imported.
 
 ## Where things live
 

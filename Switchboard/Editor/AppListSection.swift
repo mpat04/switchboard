@@ -3,11 +3,12 @@ import SwiftUI
 import SwitchboardCore
 import UniformTypeIdentifiers
 
-/// The rows of the "Dock apps" section: reorderable apps plus an Add App… button.
+/// The rows of the "Dock apps" section: reorderable apps plus an Add Apps… button that opens the picker.
 struct AppListSection: View {
     @Binding var apps: [ModeApp]
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isPicking = false
 
     var body: some View {
         Group {
@@ -36,7 +37,12 @@ struct AppListSection: View {
                 .scrollContentBackground(.hidden)
                 .frame(height: CGFloat(apps.count) * Self.rowHeight)
             }
-            Button("Add App…", systemImage: "plus", action: addApps)
+            Button("Add Apps…", systemImage: "plus") { isPicking = true }
+                .sheet(isPresented: $isPicking) {
+                    AppPickerSheet(existing: Set(apps.map(\.bundleID))) { picked in
+                        apps += picked.map { ModeApp(bundleID: $0.bundleID, name: $0.name, openOnSwitch: true) }
+                    }
+                }
         }
         .animation(Theme.Motion.resolve(Theme.Motion.standard, reduceMotion: reduceMotion), value: apps.map(\.bundleID))
     }
@@ -57,26 +63,6 @@ struct AppListSection: View {
 
     private func remove(_ app: ModeApp) {
         apps.removeAll { $0.bundleID == app.bundleID }
-    }
-
-    private func addApps() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.application]
-        panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = false
-        panel.prompt = "Add"
-        guard panel.runModal() == .OK else { return }
-        var updated = apps
-        for url in panel.urls {
-            guard let bundle = Bundle(url: url), let id = bundle.bundleIdentifier,
-                  !updated.contains(where: { $0.bundleID == id }) else { continue }
-            let name = (bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
-                ?? (bundle.object(forInfoDictionaryKey: "CFBundleName") as? String)
-                ?? url.deletingPathExtension().lastPathComponent
-            updated.append(ModeApp(bundleID: id, name: name, openOnSwitch: true))
-        }
-        apps = updated
     }
 }
 

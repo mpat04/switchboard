@@ -45,10 +45,14 @@ final class LiveDock: DockControlling {
         return try PropertyListSerialization.data(fromPropertyList: values, format: .binary, options: 0)
     }
 
+    /// SIGKILL, not SIGTERM: a Dock that quits normally first saves its own `persistent-apps`, which
+    /// overwrites the list just written whenever it still had an unsaved change (for example it was
+    /// still filling in new tiles from the previous switch). Measured: SIGTERM lost the write 3 of 3
+    /// times right after a switch; SIGKILL lost it 0 of 3. launchd relaunches the Dock either way.
     private func restartDock() throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
-        process.arguments = ["Dock"]
+        process.arguments = ["-KILL", "Dock"]
         do {
             try process.run()
         } catch {
